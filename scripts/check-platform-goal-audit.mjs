@@ -11,6 +11,7 @@ const checkAllSource = readText('scripts/check-all.mjs')
 const roadmap = readText('docs/architecture/platform-iteration-roadmap.md')
 const currentState = readText('docs/current-state.md')
 const handoff = readText('docs/agent-handoff.md')
+const checkpointArchive = 'handoff/archive/2026-11-19-project-checkpoints.md'
 const violations = []
 
 function readText(path) {
@@ -201,13 +202,16 @@ requireText(
   'current state',
   currentState,
   /P1\.80/,
-  'the latest verified checkpoint marker'
+  'the P1.80 platform checkpoint marker'
 )
+if (!handoff.includes(`(${checkpointArchive})`)) {
+  violations.push('handoff must link to the archived platform checkpoints')
+}
 requireText(
-  'handoff',
-  handoff,
+  'handoff archive',
+  readText(`docs/${checkpointArchive}`),
   /P1\.80 lazy AI manager startup/,
-  'the latest handoff checkpoint'
+  'the archived AI manager startup checkpoint'
 )
 if (violations.length) {
   console.error('Platform goal audit failed:')
