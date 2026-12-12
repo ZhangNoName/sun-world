@@ -1,3 +1,5 @@
+import { readGuestCookie, saveGuestCookie } from './guest-session.mjs'
+
 export const DEFAULT_API_BASE_URL = 'https://api.sunworld.site'
 
 export function resolveApiBaseUrl(value) {
@@ -38,18 +40,19 @@ export async function streamAiRun(
   payload,
   { baseUrl, fetchImpl = fetch, onEvent = () => {}, signal } = {}
 ) {
-  const response = await fetchImpl(
-    new URL('/ai/v1/runs/stream', `${resolveApiBaseUrl(baseUrl)}/`),
-    {
-      method: 'POST',
-      headers: {
-        accept: 'text/event-stream',
-        'content-type': 'application/json',
-      },
-      body: JSON.stringify(payload),
-      signal,
-    }
-  )
+  const url = new URL('/ai/v1/runs/stream', resolveApiBaseUrl(baseUrl))
+  const cookie = await readGuestCookie(url, payload.conversation_id)
+  const response = await fetchImpl(url, {
+    method: 'POST',
+    redirect: 'error',
+    headers: {
+      accept: 'text/event-stream',
+      'content-type': 'application/json',
+      ...(cookie ? { cookie } : {}),
+    },
+    body: JSON.stringify(payload),
+    signal,
+  })
   if (!response.ok) {
     const body = await response.text()
     throw new Error(
@@ -84,25 +87,32 @@ export async function streamAiRun(
     const message = terminalEvent.data?.message || 'The AI run failed.'
     throw new Error(`${code}: ${message}`)
   }
-  return {
+  const result = {
     conversationId: terminalEvent.conversation_id,
     messageId: terminalEvent.message_id,
     text,
   }
+  try {
+    await saveGuestCookie(url, result.conversationId, response.headers)
+  } catch {
+    result.warning =
+      'Could not save the guest session. The answer is complete, but follow-up context may be unavailable.'
+  }
+  return result
 }
 
 export async function* decodeSseJson(stream) {
   const decoder = new TextDecoder()
   let buffer = ''
   for await (const chunk of stream) {
-    buffer += decoder.decode(chunk, { stream: true }).replace(/\r\n/g, '\n')
+    buffer += decoder.decode(chunk, { stream: true })
     while (true) {
-      const boundary = buffer.indexOf('\n\n')
-      if (boundary < 0) break
-      const frame = buffer.slice(0, boundary)
-      buffer = buffer.slice(boundary + 2)
+      const boundary = /\r?\n\r?\n/.exec(buffer)
+      if (!boundary) break
+      const frame = buffer.slice(0, boundary.index)
+      buffer = buffer.slice(boundary.index + boundary[0].length)
       const data = frame
-        .split('\n')
+        .split(/\r?\n/)
         .filter((line) => line.startsWith('data:'))
         .map((line) => line.slice(5).trimStart())
         .join('\n')

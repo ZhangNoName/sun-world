@@ -84,6 +84,15 @@ describe('ManageLayout', () => {
     expect(screen.getByText('个人资料')).toBeInTheDocument()
   })
 
+  it('closes the drawer when selecting the active route without its query', async () => {
+    renderLayout('/manage/system/logs?request_id=first')
+    const menu = screen.getByRole('button', { name: '打开管理导航' })
+    fireEvent.click(menu)
+    expect(menu).toHaveAttribute('aria-expanded', 'true')
+    fireEvent.click(screen.getByRole('link', { name: '审计日志' }))
+    await waitFor(() => expect(menu).toHaveAttribute('aria-expanded', 'false'))
+  })
+
   it('defaults to Chinese and switches management copy from the lower-left menu', async () => {
     renderLayout()
 

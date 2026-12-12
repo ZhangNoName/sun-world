@@ -20,7 +20,9 @@
 }
 .tile-item {
   flex: none;
-  border: 1px solid transparent;
+  border: 0;
+  border-radius: 0;
+  transition: none;
   padding: 0;
   background-color: var(--bg-fill);
   background-repeat: no-repeat;
@@ -29,7 +31,6 @@
 .tile-item:hover,
 .tile-item.is-selected {
   z-index: 1;
-  border-color: var(--color-accent);
   outline: 1px solid var(--color-accent);
 }
 .tiles-config {
@@ -50,11 +51,17 @@
   color: var(--text-secondary);
 }
 .file-picker {
+  position: relative;
   display: grid;
+  cursor: pointer;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-2);
   padding: var(--space-4);
   border: 1px dashed var(--border-default);
   border-radius: var(--radius-md);
+}
+.file-picker:focus-within {
+  outline: 2px solid var(--color-accent);
 }
 .config-grid {
   display: grid;
@@ -73,7 +80,8 @@
     padding: var(--space-3);
   }
   .tiles-preview {
-    min-height: min(50vh, 28rem);
+    min-height: 6rem;
+    max-height: min(45vh, 28rem);
   }
 }
 
@@ -81,10 +89,6 @@
   .tiles-preview,
   .tiles-config {
     padding: var(--space-3);
-  }
-
-  .config-grid {
-    grid-template-columns: minmax(0, 1fr);
   }
 
   .export-options > *,

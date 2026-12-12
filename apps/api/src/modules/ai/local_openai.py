@@ -17,7 +17,6 @@ from .providers import (
 )
 
 INVALID = 'AGENT_OPENAI_CONFIG_INVALID'
-DEFAULT_KEY_FILE = Path(__file__).resolve().parents[5] / '.tmp/openai-local/api-key'
 
 
 def read_key(path):
@@ -77,7 +76,12 @@ def create_local_openai_proxy(*, key_file=None, proxy_url=None):
         _invalid(INVALID)
     proxy_url = proxy_url if proxy_url is not None else os.getenv('DSH_OPENAI_PROXY_URL') or None
     factory = _official_provider_factory(proxy_url)
-    key_file = key_file or os.getenv('DSH_OPENAI_API_KEY_FILE') or DEFAULT_KEY_FILE
+    key_file = key_file or os.getenv('DSH_OPENAI_API_KEY_FILE')
+    if not key_file:
+        repo = next((p for p in Path(__file__).resolve().parents if (p / 'pnpm-workspace.yaml').is_file()), None)
+        if repo is None:
+            _invalid(INVALID)
+        key_file = repo / '.tmp/openai-local/api-key'
     config = ProviderConfig(provider='openai-local', model=MODEL, base_url=OPENAI_API_BASE_URL,
                             auth_mode='bearer', api_key=read_key(key_file))
     return OpenAiResponsesProxy(config, provider_factory=factory)
@@ -118,10 +122,11 @@ class GuestOpenAiProvider(OpenAiCompatibleProvider):
             part = event.get('part')
             text = _summary_part_text(part)
             return False, ReasoningSummaryPart(text) if text else None
-        if kind == 'response.completed':
+        if kind in ('response.completed', 'response.failed', 'response.incomplete'):
             response = event.get('response')
-            if isinstance(response, dict) and response.get('status') == 'completed':
+            if isinstance(response, dict):
                 self._record_usage(response.get('usage'), 'input_tokens', 'output_tokens')
+            if kind == 'response.completed' and isinstance(response, dict) and response.get('status') == 'completed':
                 self.reasoning_summary = _response_reasoning_summary(response.get('output'))
                 return True, None
         if kind in ('error', 'response.failed', 'response.incomplete', 'response.completed'):

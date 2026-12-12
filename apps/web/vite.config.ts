@@ -14,7 +14,7 @@ const pkg = JSON.parse(readFileSync('package.json', 'utf8')) as {
 }
 const version = pkg.version
 const routeOnlyChunk =
-  /(?:^|\/)(?:page-(?:game-tiles|tools|keep|login|register|me|qq-callback)|manage-shell|admin-charts|video-player|tile-export|md-editor-(?:preview|editor)|echarts|zrender|VideoPage|jszip\.min|ArticleEditorPage|AdminChartsPage|AigcPage|AdminMetricsPage|AdminLogsPage|BlogDetailPage|EditorCanvasPage|tools\.page|keep|login|register|me|qqCb)\./
+  /(?:^|\/)(?:page-(?:game-tiles|tools|keep|login|register|me|qq-callback)|manage-shell|admin-charts|video-player|tile-export|md-editor-(?:preview|editor)|echarts|zrender|VideoPage|jszip\.min|ArticleEditorPage|ArticleWorkspace|AdminChartsPage|AigcPage|AdminMetricsPage|AdminLogsPage|BlogDetailPage|EditorCanvasPage|tools\.page|keep|login|register|me|qqCb)\./
 
 function stripRouteOnlyPreloadsPlugin() {
   return {
@@ -48,6 +48,28 @@ export default defineConfig(({ mode }) => {
   if (production) plugins.push(stripRouteOnlyPreloadsPlugin())
   return {
     esbuild: { drop: production ? ['console', 'debugger'] : [] },
+    css: {
+      postcss: {
+        plugins: [
+          {
+            // The Web tools use SystemCursor and dynamic resize handles.
+            // Keep the optional inline PNGs in the standalone editor library.
+            postcssPlugin: 'sun-world-editor-cursors',
+            Rule(rule) {
+              if (
+                rule.source?.input.file?.endsWith(
+                  '/editor/src/cursor/cursor.css'
+                ) &&
+                /^\.sw-cursor-(pen|pen-close|pen-anchor-add|pen-anchor-remove|pencil|crosshair|move-ns|move-ew)$/.test(
+                  rule.selector
+                )
+              )
+                rule.remove()
+            },
+          },
+        ],
+      },
+    },
     server: {
       host: '0.0.0.0',
       port: 3030,

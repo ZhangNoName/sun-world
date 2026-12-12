@@ -17,7 +17,7 @@ const missing = (error) => {
     return false
   }
 }
-const alive = (pid, diagnostics, operation) => {
+const alive = (pid, diagnostics, operation, waitForExit = false) => {
   try {
     process.kill(-pid, 0)
     return true
@@ -28,6 +28,9 @@ const alive = (pid, diagnostics, operation) => {
       'group_probe',
       cleanupErrorCategory(error, 'group_probe')
     )
+    // After KILL an indeterminate probe still means we must wait. The
+    // final probe below must confirm ESRCH before cleanup can succeed.
+    if (waitForExit) return true
     throw failure(diagnostics)
   }
 }
@@ -211,7 +214,7 @@ export class ProcessRunner {
           }
           for (
             let index = 0;
-            index < 40 && alive(child.pid, diagnostics, operation);
+            index < 40 && alive(child.pid, diagnostics, operation, true);
             index++
           )
             await pause(25)

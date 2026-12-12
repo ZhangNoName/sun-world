@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { formatDate } from '@/util/function'
 import { fetchBlogPage } from '../api'
@@ -7,8 +7,6 @@ import type {
   BlogListQuery,
   BlogListViewModel,
   BlogRawItem,
-  BlogSortBy,
-  BlogSortOrder,
   CategoryResponse,
   TagResponse,
 } from '../types'
@@ -18,14 +16,25 @@ export function useBlogList(
   categoryList: CategoryResponse[],
   pageSize = 5
 ): BlogListViewModel {
-  const [items, setItems] = useState<BlogListItem[]>([])
+  const [rows, setRows] = useState<BlogRawItem[]>([])
+  const [failedPage, setFailedPage] = useState<number | null>(null)
   const [loading, setLoading] = useState(false)
   const [total, setTotal] = useState(0)
-  const [hasMore, setHasMore] = useState(true)
-  const [keyword, setKeyword] = useState('')
-  const [sortBy, setSortBy] = useState<BlogSortBy>('updated_at')
-  const [sortOrder, setSortOrder] = useState<BlogSortOrder>('desc')
-  const state = useRef({ page: 1, loading: false, hasMore: true })
+  const [hasMore, setHasMore] = useState(false)
+  const [query, setQuery] = useState<Required<BlogListQuery>>({
+    keyword: '',
+    sortBy: 'updated_at',
+    sortOrder: 'desc',
+    categoryId: null,
+    tagId: null,
+  })
+  const activeQuery = useRef(query)
+  const state = useRef({
+    page: 0,
+    hasMore: false,
+    controller: null as AbortController | null,
+  })
+  useEffect(() => () => state.current.controller?.abort(), [])
 
   const mapItem = useCallback(
     (item: BlogRawItem): BlogListItem => {
@@ -58,77 +67,93 @@ export function useBlogList(
     [categoryList, tagList]
   )
 
+  const items = useMemo(() => rows.map(mapItem), [rows, mapItem])
+
   const requestPage = useCallback(
-    async (
-      page: number,
-      nextQuery: {
-        keyword: string
-        sortBy: BlogSortBy
-        sortOrder: BlogSortOrder
-      },
-      append: boolean
-    ) => {
-      if (state.current.loading) return
-      state.current.loading = true
+    async (page: number, nextQuery: BlogListQuery, append: boolean) => {
+      if (append && state.current.controller) return
+      const controller = new AbortController()
+      state.current.controller?.abort()
+      state.current.controller = controller
+      if (!append) {
+        state.current.page = 0
+        state.current.hasMore = false
+        setHasMore(false)
+        setRows([])
+        setTotal(0)
+      }
+      setFailedPage(null)
       setLoading(true)
       try {
-        const response = await fetchBlogPage(page, pageSize, nextQuery)
-        const mapped = (response.list ?? []).map(mapItem)
+        const response = await fetchBlogPage(
+          page,
+          pageSize,
+          nextQuery,
+          controller.signal
+        )
+        if (controller.signal.aborted) return
+        const nextRows = response.list ?? []
         // A page can be sparse when metadata has no public body. Advance by
         // the scanned candidate window rather than the number of visible cards.
         const more = page * pageSize < response.total
         state.current.hasMore = more
         setHasMore(more)
-        setItems((current) => (append ? [...current, ...mapped] : mapped))
+        setRows((current) => (append ? [...current, ...nextRows] : nextRows))
         state.current.page = page
         setTotal(response.total)
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          setFailedPage(page)
+          throw error
+        }
       } finally {
-        state.current.loading = false
-        setLoading(false)
+        if (state.current.controller === controller) {
+          state.current.controller = null
+          if (!controller.signal.aborted) setLoading(false)
+        }
       }
     },
-    [mapItem, pageSize]
+    [pageSize]
   )
 
   const loadFirstPage = useCallback(
-    () => requestPage(1, { keyword, sortBy, sortOrder }, false),
-    [keyword, requestPage, sortBy, sortOrder]
+    () => requestPage(1, activeQuery.current, false),
+    [requestPage]
   )
 
   const loadMore = useCallback(() => {
-    if (!state.current.hasMore || state.current.loading)
+    if (!state.current.hasMore || state.current.controller)
       return Promise.resolve()
-    return requestPage(
-      state.current.page + 1,
-      { keyword, sortBy, sortOrder },
-      true
-    )
-  }, [keyword, requestPage, sortBy, sortOrder])
+    return requestPage(state.current.page + 1, activeQuery.current, true)
+  }, [requestPage])
 
   const updateQuery = useCallback(
-    (query: BlogListQuery) => {
+    (patch: BlogListQuery) => {
+      const current = activeQuery.current
       const next = {
-        keyword: query.keyword ?? keyword,
-        sortBy: query.sortBy ?? sortBy,
-        sortOrder: query.sortOrder ?? sortOrder,
+        keyword: patch.keyword ?? current.keyword,
+        sortBy: patch.sortBy ?? current.sortBy,
+        sortOrder: patch.sortOrder ?? current.sortOrder,
+        categoryId:
+          patch.categoryId === undefined
+            ? current.categoryId
+            : patch.categoryId,
+        tagId: patch.tagId === undefined ? current.tagId : patch.tagId,
       }
-      setKeyword(next.keyword)
-      setSortBy(next.sortBy)
-      setSortOrder(next.sortOrder)
-      state.current.hasMore = true
+      activeQuery.current = next
+      setQuery(next)
       return requestPage(1, next, false)
     },
-    [keyword, requestPage, sortBy, sortOrder]
+    [requestPage]
   )
 
   return {
     items,
+    failedPage,
     loading,
     total,
     hasMore,
-    keyword,
-    sortBy,
-    sortOrder,
+    ...query,
     loadFirstPage,
     loadMore,
     updateQuery,

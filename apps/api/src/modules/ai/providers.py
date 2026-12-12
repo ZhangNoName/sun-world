@@ -59,6 +59,8 @@ class ProviderConfig:
     base_url: str
     auth_mode: str = "bearer"
     api_key: str | None = field(default=None, repr=False)
+    supports_images: bool = False
+    profile_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -435,7 +437,12 @@ class OpenAiCompatibleProvider:
         try:
             event = json.loads(raw)
             self._record_usage(event.get("usage"), "prompt_tokens", "completion_tokens")
-            delta = event["choices"][0]["delta"].get("content")
+            if event.get("error") is not None or event.get("type") in ("error", "response.failed"):
+                raise AiDomainError("AI_PROVIDER_PROTOCOL_ERROR", "AI 回复未完整生成，请重试。", status_code=502)
+            choice = event["choices"][0]
+            if choice.get("finish_reason") in ("error", "content_filter"):
+                raise AiDomainError("AI_PROVIDER_PROTOCOL_ERROR", "AI 回复未完整生成，请重试。", status_code=502)
+            delta = choice["delta"].get("content")
         except (AttributeError, KeyError, IndexError, TypeError, json.JSONDecodeError):
             return False, None
         return False, delta if isinstance(delta, str) else None

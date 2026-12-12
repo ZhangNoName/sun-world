@@ -13,6 +13,7 @@ from .rpc import PROTOCOL, ExecutionAck, ExecutionBinding, ExecutionStart
 
 IO_TIMEOUT = 2.0
 MONITOR_INTERVAL = 0.1
+WORKER_INSPECT_INTERVAL = 1.0
 
 
 class RunDispatcher:
@@ -149,6 +150,8 @@ class RunDispatcher:
         return self._state(binding, row['status'])
 
     async def _monitor(self, binding):
+        loop = asyncio.get_running_loop()
+        next_inspect = loop.time() + WORKER_INSPECT_INTERVAL
         try:
             while True:
                 try:
@@ -162,6 +165,18 @@ class RunDispatcher:
                 except Exception:
                     await finish_cleanup(self._stop(binding, 'interrupted'))
                     return
+                if loop.time() >= next_inspect:
+                    try:
+                        ack = self._ack(await self._io('inspect', binding, row=row), binding)
+                    except Exception:
+                        # An unknown observation cannot change the durable state.
+                        # The existing lease still bounds execution on transport loss.
+                        pass
+                    else:
+                        if ack['status'] in {'failed', 'cancelled', 'interrupted'}:
+                            await finish_cleanup(self._stop(binding, ack['status']))
+                            return
+                    next_inspect = loop.time() + WORKER_INSPECT_INTERVAL
                 await asyncio.sleep(MONITOR_INTERVAL)
         except asyncio.CancelledError:
             return

@@ -437,6 +437,28 @@ class IdentityService:
         )
         return attempt.return_to
 
+    async def request_password_reset(self, *, email: str, client_key: str) -> VerificationChallenge:
+        return await self.verification.request_challenge(
+            channel="email", target=email, client_key=client_key, purpose="reset",
+            reset_lookup=self.repository.password_reset_version,
+        )
+
+    def reset_password(self, challenge_id: str, code: str, new_password: str) -> None:
+        try:
+            email, version = self.verification.consume_password_reset(challenge_id, code)
+            self.repository.reset_verified_password(
+                email, version, self.auth_manager.hash_password(new_password),
+                self.auth_manager.invalidate_account_sessions,
+            )
+        except IdentityDomainError:
+            raise
+        except Exception as exc:
+            raise IdentityDomainError(
+                "AUTH_RECOVERY_UNAVAILABLE",
+                "暂时无法更改密码，请稍后重新获取验证码。",
+                status_code=503,
+            ) from exc
+
     async def request_verification(
         self,
         *,

@@ -26,7 +26,7 @@ const ManageLayout = lazy(
 
 const navigationLinks = [
   ['/home', 'navigation.home'],
-  ['/blog', 'navigation.blog'],
+  ['/home#articles', 'navigation.blog'],
   ['/canvas', 'navigation.canvas'],
   ['/aigc', 'navigation.ai'],
   ['/tools', 'navigation.tools'],
@@ -54,7 +54,7 @@ export function AppLayout() {
   const loadingLabel = t('status.loadingPage')
   useEffect(() => {
     setDrawer(false)
-  }, [location.pathname])
+  }, [location.pathname, location.hash])
   if (
     location.pathname === '/manage' ||
     location.pathname.startsWith('/manage/')
@@ -132,6 +132,7 @@ export function AppLayout() {
                   <Link
                     key={path}
                     to={path}
+                    onClick={() => setDrawer(false)}
                     aria-current={
                       location.pathname === path ? 'page' : undefined
                     }

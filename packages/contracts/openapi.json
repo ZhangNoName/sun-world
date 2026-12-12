@@ -48,6 +48,18 @@
             "title": "Generated At",
             "type": "string"
           },
+          "request_samples": {
+            "description": "Requests for this process since start. Latency uses at most 200.",
+            "minimum": 0.0,
+            "title": "Request Samples",
+            "type": "integer"
+          },
+          "vital_samples": {
+            "description": "Web Vital observations for this process since start.",
+            "minimum": 0.0,
+            "title": "Vital Samples",
+            "type": "integer"
+          },
           "warning_count": {
             "description": "Active warning alerts.",
             "minimum": 0.0,
@@ -57,11 +69,99 @@
         },
         "required": [
           "generated_at",
+          "request_samples",
+          "vital_samples",
           "alert_count",
           "warning_count",
           "critical_count"
         ],
         "title": "AdminAlertsSnapshot",
+        "type": "object"
+      },
+      "AdminComment": {
+        "properties": {
+          "archived": {
+            "title": "Archived",
+            "type": "boolean"
+          },
+          "article_available": {
+            "title": "Article Available",
+            "type": "boolean"
+          },
+          "article_title": {
+            "title": "Article Title",
+            "type": "string"
+          },
+          "author_name": {
+            "title": "Author Name",
+            "type": "string"
+          },
+          "blog_id": {
+            "title": "Blog Id",
+            "type": "integer"
+          },
+          "content": {
+            "title": "Content",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "review_version": {
+            "title": "Review Version",
+            "type": "integer"
+          },
+          "status": {
+            "enum": ["pending", "approved", "rejected"],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "blog_id",
+          "author_name",
+          "content",
+          "status",
+          "created_at",
+          "article_title",
+          "archived",
+          "article_available",
+          "review_version"
+        ],
+        "title": "AdminComment",
+        "type": "object"
+      },
+      "AdminCommentPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AdminComment"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "page_size": {
+            "title": "Page Size",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": ["items", "total", "page", "page_size"],
+        "title": "AdminCommentPage",
         "type": "object"
       },
       "AdminLogEvent": {
@@ -196,6 +296,45 @@
         "title": "AdminLogSnapshot",
         "type": "object"
       },
+      "AiAttachmentInfo": {
+        "properties": {
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          },
+          "media_type": {
+            "title": "Media Type",
+            "type": "string"
+          },
+          "size": {
+            "title": "Size",
+            "type": "integer"
+          }
+        },
+        "required": ["filename", "media_type", "size"],
+        "title": "AiAttachmentInfo",
+        "type": "object"
+      },
+      "AiAttachmentUpload": {
+        "additionalProperties": false,
+        "properties": {
+          "data_base64": {
+            "maxLength": 2796204,
+            "minLength": 4,
+            "title": "Data Base64",
+            "type": "string"
+          },
+          "filename": {
+            "maxLength": 160,
+            "minLength": 1,
+            "title": "Filename",
+            "type": "string"
+          }
+        },
+        "required": ["filename", "data_base64"],
+        "title": "AiAttachmentUpload",
+        "type": "object"
+      },
       "AiChartBlock": {
         "properties": {
           "option": {
@@ -222,10 +361,45 @@
       },
       "AiConversation": {
         "properties": {
+          "archived": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
             "type": "string"
+          },
+          "history_pending": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "True when the snapshot may precede an in-flight conversation write.",
+            "title": "History Pending"
+          },
+          "history_revision": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "History Revision"
           },
           "id": {
             "title": "Id",
@@ -237,6 +411,18 @@
             },
             "title": "Messages",
             "type": "array"
+          },
+          "next_before": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Before"
           },
           "title": {
             "title": "Title",
@@ -252,12 +438,72 @@
         "title": "AiConversation",
         "type": "object"
       },
+      "AiConversationChange": {
+        "additionalProperties": false,
+        "properties": {
+          "archived": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived"
+          },
+          "expected_revision": {
+            "minimum": 0.0,
+            "title": "Expected Revision",
+            "type": "integer"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "required": ["expected_revision"],
+        "title": "AiConversationChange",
+        "type": "object"
+      },
       "AiConversationSummary": {
         "properties": {
+          "archived": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
             "type": "string"
+          },
+          "history_revision": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "History Revision"
           },
           "id": {
             "title": "Id",
@@ -629,6 +875,13 @@
       },
       "AiMessage": {
         "properties": {
+          "attachments": {
+            "items": {
+              "$ref": "#/components/schemas/AiAttachmentInfo"
+            },
+            "title": "Attachments",
+            "type": "array"
+          },
           "blocks": {
             "items": {
               "discriminator": {
@@ -895,6 +1148,10 @@
             "title": "Sort Order",
             "type": "integer"
           },
+          "supports_images": {
+            "title": "Supports Images",
+            "type": "boolean"
+          },
           "updated_at": {
             "format": "date-time",
             "title": "Updated At",
@@ -985,6 +1242,10 @@
             "minimum": 0.0,
             "title": "Sort Order",
             "type": "integer"
+          },
+          "supports_images": {
+            "title": "Supports Images",
+            "type": "boolean"
           }
         },
         "required": ["id", "name"],
@@ -1030,6 +1291,10 @@
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "supports_images": {
+            "title": "Supports Images",
+            "type": "boolean"
           }
         },
         "required": ["id", "name"],
@@ -1081,6 +1346,10 @@
           "provider": {
             "title": "Provider",
             "type": "string"
+          },
+          "supports_images": {
+            "title": "Supports Images",
+            "type": "boolean"
           },
           "updated_at": {
             "format": "date-time",
@@ -1155,6 +1424,10 @@
             "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$",
             "title": "Provider",
             "type": "string"
+          },
+          "supports_images": {
+            "title": "Supports Images",
+            "type": "boolean"
           }
         },
         "required": ["provider", "name", "base_url", "model"],
@@ -1195,6 +1468,52 @@
         },
         "required": ["record_type", "record_id", "title"],
         "title": "AiRecordBlock",
+        "type": "object"
+      },
+      "AiRunFailure": {
+        "properties": {
+          "code": {
+            "enum": [
+              "AI_PROVIDER_FAILED",
+              "AI_STORAGE_UNAVAILABLE",
+              "AI_INVALID_REQUEST",
+              "AI_INTERNAL_ERROR"
+            ],
+            "title": "Code",
+            "type": "string"
+          },
+          "duration_ms": {
+            "title": "Duration Ms",
+            "type": "integer"
+          },
+          "finished_at": {
+            "title": "Finished At",
+            "type": "string"
+          },
+          "request_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Id"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "request_id",
+          "code",
+          "finished_at",
+          "duration_ms"
+        ],
+        "title": "AiRunFailure",
         "type": "object"
       },
       "AiRunMetricsSnapshot": {
@@ -1245,9 +1564,130 @@
         "title": "AiRunMetricsSnapshot",
         "type": "object"
       },
+      "AiRunOutcomes": {
+        "properties": {
+          "cancelled": {
+            "title": "Cancelled",
+            "type": "integer"
+          },
+          "completed": {
+            "title": "Completed",
+            "type": "integer"
+          },
+          "ended_at": {
+            "title": "Ended At",
+            "type": "string"
+          },
+          "failed": {
+            "title": "Failed",
+            "type": "integer"
+          },
+          "failures": {
+            "items": {
+              "$ref": "#/components/schemas/AiRunFailure"
+            },
+            "title": "Failures",
+            "type": "array"
+          },
+          "incomplete": {
+            "default": false,
+            "title": "Incomplete",
+            "type": "boolean"
+          },
+          "input_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Tokens"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "output_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Tokens"
+          },
+          "started_at": {
+            "title": "Started At",
+            "type": "string"
+          },
+          "unknown_usage": {
+            "title": "Unknown Usage",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "started_at",
+          "ended_at",
+          "completed",
+          "failed",
+          "cancelled",
+          "unknown_usage",
+          "input_tokens",
+          "output_tokens",
+          "failures",
+          "next_cursor"
+        ],
+        "title": "AiRunOutcomes",
+        "type": "object"
+      },
       "AiRunRequest": {
         "additionalProperties": false,
         "properties": {
+          "attachments": {
+            "items": {
+              "$ref": "#/components/schemas/AiAttachmentUpload"
+            },
+            "maxItems": 3,
+            "title": "Attachments",
+            "type": "array"
+          },
+          "client_reply_id": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "pattern": "^msg_[0-9a-f]{32}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Reply Id"
+          },
+          "client_turn_id": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "pattern": "^msg_[0-9a-f]{32}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Turn Id"
+          },
           "conversation_id": {
             "anyOf": [
               {
@@ -1258,6 +1698,18 @@
               }
             ],
             "title": "Conversation Id"
+          },
+          "expected_history_revision": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected History Revision"
           },
           "message": {
             "maxLength": 20000,
@@ -1577,6 +2029,38 @@
         "title": "ApiResponse[AdminAlertsSnapshot]",
         "type": "object"
       },
+      "ApiResponse_AdminCommentPage_": {
+        "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Code"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AdminCommentPage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "msg": {
+            "title": "Msg",
+            "type": "string"
+          }
+        },
+        "required": ["code", "msg"],
+        "title": "ApiResponse[AdminCommentPage]",
+        "type": "object"
+      },
       "ApiResponse_AdminLogSnapshot_": {
         "properties": {
           "code": {
@@ -1607,6 +2091,38 @@
         },
         "required": ["code", "msg"],
         "title": "ApiResponse[AdminLogSnapshot]",
+        "type": "object"
+      },
+      "ApiResponse_AiConversationSummary_": {
+        "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Code"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AiConversationSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "msg": {
+            "title": "Msg",
+            "type": "string"
+          }
+        },
+        "required": ["code", "msg"],
+        "title": "ApiResponse[AiConversationSummary]",
         "type": "object"
       },
       "ApiResponse_AiConversation_": {
@@ -1897,6 +2413,38 @@
         "title": "ApiResponse[AiRunMetricsSnapshot]",
         "type": "object"
       },
+      "ApiResponse_AiRunOutcomes_": {
+        "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Code"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AiRunOutcomes"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "msg": {
+            "title": "Msg",
+            "type": "string"
+          }
+        },
+        "required": ["code", "msg"],
+        "title": "ApiResponse[AiRunOutcomes]",
+        "type": "object"
+      },
       "ApiResponse_AiSkill_": {
         "properties": {
           "code": {
@@ -1927,6 +2475,38 @@
         },
         "required": ["code", "msg"],
         "title": "ApiResponse[AiSkill]",
+        "type": "object"
+      },
+      "ApiResponse_ArticleMedia_": {
+        "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Code"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ArticleMedia"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "msg": {
+            "title": "Msg",
+            "type": "string"
+          }
+        },
+        "required": ["code", "msg"],
+        "title": "ApiResponse[ArticleMedia]",
         "type": "object"
       },
       "ApiResponse_AuthSession_": {
@@ -2055,6 +2635,38 @@
         },
         "required": ["code", "msg"],
         "title": "ApiResponse[BlogDetail]",
+        "type": "object"
+      },
+      "ApiResponse_BlogHistoryDetail_": {
+        "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Code"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BlogHistoryDetail"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "msg": {
+            "title": "Msg",
+            "type": "string"
+          }
+        },
+        "required": ["code", "msg"],
+        "title": "ApiResponse[BlogHistoryDetail]",
         "type": "object"
       },
       "ApiResponse_BlogPage_": {
@@ -2377,6 +2989,70 @@
         "title": "ApiResponse[DictionaryType]",
         "type": "object"
       },
+      "ApiResponse_DraftDetail_": {
+        "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Code"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DraftDetail"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "msg": {
+            "title": "Msg",
+            "type": "string"
+          }
+        },
+        "required": ["code", "msg"],
+        "title": "ApiResponse[DraftDetail]",
+        "type": "object"
+      },
+      "ApiResponse_DraftReceipt_": {
+        "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Code"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DraftReceipt"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "msg": {
+            "title": "Msg",
+            "type": "string"
+          }
+        },
+        "required": ["code", "msg"],
+        "title": "ApiResponse[DraftReceipt]",
+        "type": "object"
+      },
       "ApiResponse_IdentitySession_": {
         "properties": {
           "code": {
@@ -2601,6 +3277,70 @@
         },
         "required": ["code", "msg"],
         "title": "ApiResponse[OAuthStart]",
+        "type": "object"
+      },
+      "ApiResponse_PendingCommentSummary_": {
+        "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Code"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PendingCommentSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "msg": {
+            "title": "Msg",
+            "type": "string"
+          }
+        },
+        "required": ["code", "msg"],
+        "title": "ApiResponse[PendingCommentSummary]",
+        "type": "object"
+      },
+      "ApiResponse_RecentPublications_": {
+        "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Code"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RecentPublications"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "msg": {
+            "title": "Msg",
+            "type": "string"
+          }
+        },
+        "required": ["code", "msg"],
+        "title": "ApiResponse[RecentPublications]",
         "type": "object"
       },
       "ApiResponse_RequestMetricsSnapshot_": {
@@ -3148,6 +3888,42 @@
         "title": "ApiResponse[list[AiSkill]]",
         "type": "object"
       },
+      "ApiResponse_list_ArticleMedia__": {
+        "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Code"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ArticleMedia"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data"
+          },
+          "msg": {
+            "title": "Msg",
+            "type": "string"
+          }
+        },
+        "required": ["code", "msg"],
+        "title": "ApiResponse[list[ArticleMedia]]",
+        "type": "object"
+      },
       "ApiResponse_list_AuthMethodDescriptor__": {
         "properties": {
           "code": {
@@ -3184,6 +3960,42 @@
         "title": "ApiResponse[list[AuthMethodDescriptor]]",
         "type": "object"
       },
+      "ApiResponse_list_BlogHistoryItem__": {
+        "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Code"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/BlogHistoryItem"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data"
+          },
+          "msg": {
+            "title": "Msg",
+            "type": "string"
+          }
+        },
+        "required": ["code", "msg"],
+        "title": "ApiResponse[list[BlogHistoryItem]]",
+        "type": "object"
+      },
       "ApiResponse_list_DictionaryItemPublic__": {
         "properties": {
           "code": {
@@ -3218,6 +4030,42 @@
         },
         "required": ["code", "msg"],
         "title": "ApiResponse[list[DictionaryItemPublic]]",
+        "type": "object"
+      },
+      "ApiResponse_list_DraftSummary__": {
+        "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Code"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/DraftSummary"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data"
+          },
+          "msg": {
+            "title": "Msg",
+            "type": "string"
+          }
+        },
+        "required": ["code", "msg"],
+        "title": "ApiResponse[list[DraftSummary]]",
         "type": "object"
       },
       "ApiResponse_list_IntegrationConnector__": {
@@ -3287,6 +4135,50 @@
         },
         "required": ["code", "msg"],
         "title": "ApiResponse[str]",
+        "type": "object"
+      },
+      "ArticleMedia": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          },
+          "in_use": {
+            "title": "In Use",
+            "type": "boolean"
+          },
+          "media_id": {
+            "title": "Media Id",
+            "type": "string"
+          },
+          "media_type": {
+            "title": "Media Type",
+            "type": "string"
+          },
+          "published": {
+            "title": "Published",
+            "type": "boolean"
+          },
+          "size": {
+            "title": "Size",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "media_id",
+          "filename",
+          "media_type",
+          "size",
+          "created_at",
+          "in_use",
+          "published"
+        ],
+        "title": "ArticleMedia",
         "type": "object"
       },
       "AuthMethodDescriptor": {
@@ -3382,12 +4274,40 @@
         "title": "BindResourcesModel",
         "type": "object"
       },
+      "BlogArchiveChange": {
+        "properties": {
+          "archived": {
+            "title": "Archived",
+            "type": "boolean"
+          },
+          "expected_revision": {
+            "minimum": 0.0,
+            "title": "Expected Revision",
+            "type": "integer"
+          }
+        },
+        "required": ["expected_revision", "archived"],
+        "title": "BlogArchiveChange",
+        "type": "object"
+      },
       "BlogBase": {
         "properties": {
           "abstract": {
             "description": "文章摘要",
             "title": "Abstract",
             "type": "string"
+          },
+          "archived_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived At"
           },
           "author": {
             "anyOf": [
@@ -3404,7 +4324,7 @@
           },
           "byte_num": {
             "default": 0,
-            "description": "评论次数",
+            "description": "Markdown 源码非空白字符数",
             "title": "Byte Num",
             "type": "integer"
           },
@@ -3429,6 +4349,12 @@
           "id": {
             "description": "博客的唯一标识符",
             "title": "Id",
+            "type": "integer"
+          },
+          "revision": {
+            "default": 0,
+            "description": "整篇文章版本",
+            "title": "Revision",
             "type": "integer"
           },
           "tag": {
@@ -3530,6 +4456,7 @@
           },
           "category": {
             "description": "分类",
+            "exclusiveMinimum": 0.0,
             "title": "Category",
             "type": "integer"
           },
@@ -3543,6 +4470,19 @@
             "format": "date-time",
             "title": "Created At",
             "type": "string"
+          },
+          "expected_revision": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "编辑起点的整篇文章版本",
+            "title": "Expected Revision"
           },
           "id": {
             "anyOf": [
@@ -3606,6 +4546,18 @@
             "title": "Abstract",
             "type": "string"
           },
+          "archived_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived At"
+          },
           "author": {
             "anyOf": [
               {
@@ -3621,7 +4573,7 @@
           },
           "byte_num": {
             "default": 0,
-            "description": "评论次数",
+            "description": "Markdown 源码非空白字符数",
             "title": "Byte Num",
             "type": "integer"
           },
@@ -3659,6 +4611,12 @@
             "title": "Id",
             "type": "integer"
           },
+          "revision": {
+            "default": 0,
+            "description": "整篇文章版本",
+            "title": "Revision",
+            "type": "integer"
+          },
           "tag": {
             "anyOf": [
               {
@@ -3694,6 +4652,82 @@
         },
         "required": ["title", "abstract", "content"],
         "title": "BlogDetail",
+        "type": "object"
+      },
+      "BlogHistoryDetail": {
+        "properties": {
+          "author": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Author"
+          },
+          "current_revision": {
+            "title": "Current Revision",
+            "type": "integer"
+          },
+          "document": {
+            "$ref": "#/components/schemas/DraftDocument"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "revision",
+          "title",
+          "author",
+          "updated_at",
+          "document",
+          "current_revision"
+        ],
+        "title": "BlogHistoryDetail",
+        "type": "object"
+      },
+      "BlogHistoryItem": {
+        "properties": {
+          "author": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Author"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": ["revision", "title", "author", "updated_at"],
+        "title": "BlogHistoryItem",
         "type": "object"
       },
       "BlogPage": {
@@ -3868,6 +4902,18 @@
         },
         "required": ["blog_count", "category_count", "tag_count"],
         "title": "BlogStats",
+        "type": "object"
+      },
+      "Body_upload_image_blogs_media_post": {
+        "properties": {
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "title": "File",
+            "type": "string"
+          }
+        },
+        "required": ["file"],
+        "title": "Body_upload_image_blogs_media_post",
         "type": "object"
       },
       "Body_upload_image_file_image_upload_post": {
@@ -4051,6 +5097,18 @@
       },
       "CommentReview": {
         "properties": {
+          "expected_review_version": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Review Version"
+          },
           "status": {
             "enum": ["approved", "rejected"],
             "title": "Status",
@@ -4368,6 +5426,530 @@
         },
         "required": ["code", "name"],
         "title": "DictionaryTypeInput",
+        "type": "object"
+      },
+      "DraftDetail": {
+        "properties": {
+          "base_revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Revision"
+          },
+          "blog_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Blog Id"
+          },
+          "document": {
+            "$ref": "#/components/schemas/DraftDocument"
+          },
+          "draft_id": {
+            "title": "Draft Id",
+            "type": "string"
+          },
+          "next_attempt_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Attempt At"
+          },
+          "publication_state": {
+            "default": "unpublished",
+            "enum": [
+              "unpublished",
+              "current",
+              "changed",
+              "archived",
+              "deleted"
+            ],
+            "title": "Publication State",
+            "type": "string"
+          },
+          "published_revision": {
+            "title": "Published Revision",
+            "type": "integer"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "schedule_attempts": {
+            "default": 0,
+            "title": "Schedule Attempts",
+            "type": "integer"
+          },
+          "schedule_error": {
+            "anyOf": [
+              {
+                "enum": [
+                  "conflict",
+                  "unavailable",
+                  "invalid",
+                  "permission",
+                  "storage"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Schedule Error"
+          },
+          "scheduled_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scheduled At"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "draft_id",
+          "revision",
+          "published_revision",
+          "blog_id",
+          "base_revision",
+          "title",
+          "updated_at",
+          "document"
+        ],
+        "title": "DraftDetail",
+        "type": "object"
+      },
+      "DraftDocument": {
+        "properties": {
+          "abstract": {
+            "maxLength": 1000,
+            "title": "Abstract",
+            "type": "string"
+          },
+          "author": {
+            "maxLength": 255,
+            "title": "Author",
+            "type": "string"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
+          "content": {
+            "maxLength": 1000000,
+            "title": "Content",
+            "type": "string"
+          },
+          "new_category": {
+            "anyOf": [
+              {
+                "maxLength": 255,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "New Category"
+          },
+          "new_tags": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "New Tags",
+            "type": "array"
+          },
+          "tag": {
+            "items": {
+              "type": "integer"
+            },
+            "maxItems": 100,
+            "title": "Tag",
+            "type": "array"
+          },
+          "title": {
+            "maxLength": 255,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "author",
+          "abstract",
+          "content",
+          "category",
+          "tag"
+        ],
+        "title": "DraftDocument",
+        "type": "object"
+      },
+      "DraftPublish": {
+        "properties": {
+          "expected_revision": {
+            "exclusiveMinimum": 0.0,
+            "title": "Expected Revision",
+            "type": "integer"
+          }
+        },
+        "required": ["expected_revision"],
+        "title": "DraftPublish",
+        "type": "object"
+      },
+      "DraftReceipt": {
+        "properties": {
+          "base_revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Revision"
+          },
+          "blog_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Blog Id"
+          },
+          "category": {
+            "title": "Category",
+            "type": "integer"
+          },
+          "draft_id": {
+            "title": "Draft Id",
+            "type": "string"
+          },
+          "next_attempt_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Attempt At"
+          },
+          "publication_state": {
+            "default": "unpublished",
+            "enum": [
+              "unpublished",
+              "current",
+              "changed",
+              "archived",
+              "deleted"
+            ],
+            "title": "Publication State",
+            "type": "string"
+          },
+          "published_revision": {
+            "title": "Published Revision",
+            "type": "integer"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "schedule_attempts": {
+            "default": 0,
+            "title": "Schedule Attempts",
+            "type": "integer"
+          },
+          "schedule_error": {
+            "anyOf": [
+              {
+                "enum": [
+                  "conflict",
+                  "unavailable",
+                  "invalid",
+                  "permission",
+                  "storage"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Schedule Error"
+          },
+          "scheduled_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scheduled At"
+          },
+          "tag": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Tag",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "draft_id",
+          "revision",
+          "published_revision",
+          "blog_id",
+          "base_revision",
+          "title",
+          "updated_at",
+          "category",
+          "tag"
+        ],
+        "title": "DraftReceipt",
+        "type": "object"
+      },
+      "DraftSave": {
+        "properties": {
+          "base_revision": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Revision"
+          },
+          "blog_id": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Blog Id"
+          },
+          "document": {
+            "$ref": "#/components/schemas/DraftDocument"
+          },
+          "expected_revision": {
+            "minimum": 0.0,
+            "title": "Expected Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "expected_revision",
+          "blog_id",
+          "base_revision",
+          "document"
+        ],
+        "title": "DraftSave",
+        "type": "object"
+      },
+      "DraftSchedule": {
+        "properties": {
+          "expected_revision": {
+            "exclusiveMinimum": 0.0,
+            "title": "Expected Revision",
+            "type": "integer"
+          },
+          "scheduled_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "带时区的发布时间，明确传 null 表示取消",
+            "title": "Scheduled At"
+          }
+        },
+        "required": ["expected_revision", "scheduled_at"],
+        "title": "DraftSchedule",
+        "type": "object"
+      },
+      "DraftSummary": {
+        "properties": {
+          "base_revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Revision"
+          },
+          "blog_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Blog Id"
+          },
+          "draft_id": {
+            "title": "Draft Id",
+            "type": "string"
+          },
+          "next_attempt_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Attempt At"
+          },
+          "publication_state": {
+            "default": "unpublished",
+            "enum": [
+              "unpublished",
+              "current",
+              "changed",
+              "archived",
+              "deleted"
+            ],
+            "title": "Publication State",
+            "type": "string"
+          },
+          "published_revision": {
+            "title": "Published Revision",
+            "type": "integer"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "schedule_attempts": {
+            "default": 0,
+            "title": "Schedule Attempts",
+            "type": "integer"
+          },
+          "schedule_error": {
+            "anyOf": [
+              {
+                "enum": [
+                  "conflict",
+                  "unavailable",
+                  "invalid",
+                  "permission",
+                  "storage"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Schedule Error"
+          },
+          "scheduled_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scheduled At"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "draft_id",
+          "revision",
+          "published_revision",
+          "blog_id",
+          "base_revision",
+          "title",
+          "updated_at"
+        ],
+        "title": "DraftSummary",
         "type": "object"
       },
       "HTTPValidationError": {
@@ -4698,6 +6280,33 @@
         "title": "OAuthStart",
         "type": "object"
       },
+      "PendingCommentSummary": {
+        "properties": {
+          "archived_count": {
+            "title": "Archived Count",
+            "type": "integer"
+          },
+          "oldest_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Oldest At"
+          },
+          "pending_count": {
+            "title": "Pending Count",
+            "type": "integer"
+          }
+        },
+        "required": ["pending_count", "archived_count", "oldest_at"],
+        "title": "PendingCommentSummary",
+        "type": "object"
+      },
       "ReadinessSnapshot": {
         "properties": {
           "checks": {
@@ -4722,6 +6331,63 @@
         },
         "required": ["status", "generated_at"],
         "title": "ReadinessSnapshot",
+        "type": "object"
+      },
+      "RecentPublication": {
+        "properties": {
+          "author": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Author"
+          },
+          "created_at": {
+            "description": "First publication in the blog database's wall clock",
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": ["id", "title", "author", "created_at"],
+        "title": "RecentPublication",
+        "type": "object"
+      },
+      "RecentPublications": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RecentPublication"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": ["items", "next_cursor"],
+        "title": "RecentPublications",
         "type": "object"
       },
       "RegisterModel": {
@@ -4823,6 +6489,11 @@
       },
       "ResetPasswordModel": {
         "properties": {
+          "code": {
+            "pattern": "^[0-9]{6}$",
+            "title": "Code",
+            "type": "string"
+          },
           "new_password": {
             "maxLength": 128,
             "minLength": 8,
@@ -4830,13 +6501,14 @@
             "type": "string"
           },
           "token": {
-            "maxLength": 2048,
-            "minLength": 1,
+            "description": "本次找回请求的 challenge_id",
+            "maxLength": 160,
+            "minLength": 20,
             "title": "Token",
             "type": "string"
           }
         },
-        "required": ["token", "new_password"],
+        "required": ["token", "code", "new_password"],
         "title": "ResetPasswordModel",
         "type": "object"
       },
@@ -5842,6 +7514,72 @@
         "tags": ["admin"]
       }
     },
+    "/admin/ai/outcomes": {
+      "get": {
+        "description": "Ordinary chat outcomes over 24 hours. Use limit=0 for counts only.",
+        "operationId": "get_ai_run_outcomes_admin_ai_outcomes_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 110,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 50,
+              "minimum": 0,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_AiRunOutcomes_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "CookieSession": []
+          }
+        ],
+        "summary": "Get Ai Run Outcomes",
+        "tags": ["admin"]
+      }
+    },
     "/admin/ai/providers": {
       "get": {
         "operationId": "list_admin_ai_providers_admin_ai_providers_get",
@@ -6082,7 +7820,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponse_CommentPage_"
+                  "$ref": "#/components/schemas/ApiResponse_AdminCommentPage_"
                 }
               }
             },
@@ -6105,6 +7843,30 @@
           }
         ],
         "summary": "Admin Comments",
+        "tags": ["comments"]
+      }
+    },
+    "/admin/comments/summary": {
+      "get": {
+        "operationId": "pending_comments_admin_comments_summary_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_PendingCommentSummary_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "CookieSession": []
+          }
+        ],
+        "summary": "Pending Comments",
         "tags": ["comments"]
       }
     },
@@ -6813,6 +8575,59 @@
         "tags": ["admin"]
       }
     },
+    "/admin/publications/recent": {
+      "get": {
+        "operationId": "get_recent_publications_admin_publications_recent_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 31,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_RecentPublications_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "CookieSession": []
+          }
+        ],
+        "summary": "Get Recent Publications",
+        "tags": ["admin"]
+      }
+    },
     "/admin/telemetry": {
       "get": {
         "description": "Return a process-local frontend RUM metrics snapshot.",
@@ -7197,6 +9012,93 @@
     "/ai/v1/conversations": {
       "get": {
         "operationId": "list_conversations_ai_v1_conversations_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "archived",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Archived",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "order",
+            "required": false,
+            "schema": {
+              "default": "desc",
+              "enum": ["asc", "desc"],
+              "title": "Order",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 500,
+              "title": "Q",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 100,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Limit"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor_time",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor Time"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor Id"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -7207,6 +9109,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "security": [
@@ -7241,6 +9153,59 @@
       }
     },
     "/ai/v1/conversations/{conversation_id}": {
+      "delete": {
+        "operationId": "delete_conversation_ai_v1_conversations__conversation_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "expected_revision",
+            "required": true,
+            "schema": {
+              "minimum": 0,
+              "title": "Expected Revision",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_NoneType_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "CookieSession": []
+          }
+        ],
+        "summary": "Delete Conversation",
+        "tags": ["ai-v1"]
+      },
       "get": {
         "operationId": "get_conversation_ai_v1_conversations__conversation_id__get",
         "parameters": [
@@ -7251,6 +9216,58 @@
             "schema": {
               "title": "Conversation Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 100,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Limit"
+            }
+          },
+          {
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before"
+            }
+          },
+          {
+            "in": "query",
+            "name": "revision",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Revision"
             }
           }
         ],
@@ -7282,6 +9299,59 @@
           }
         ],
         "summary": "Get Conversation",
+        "tags": ["ai-v1"]
+      },
+      "patch": {
+        "operationId": "update_conversation_ai_v1_conversations__conversation_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AiConversationChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_AiConversationSummary_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "CookieSession": []
+          }
+        ],
+        "summary": "Update Conversation",
         "tags": ["ai-v1"]
       }
     },
@@ -7658,6 +9728,53 @@
         "tags": ["ai-v1"]
       }
     },
+    "/ai/v1/messages/{message_id}/attachments/{ordinal}": {
+      "get": {
+        "operationId": "download_attachment_ai_v1_messages__message_id__attachments__ordinal__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "message_id",
+            "required": true,
+            "schema": {
+              "title": "Message Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "ordinal",
+            "required": true,
+            "schema": {
+              "title": "Ordinal",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "CookieSession": []
+          }
+        ],
+        "summary": "Download Attachment",
+        "tags": ["ai-v1"]
+      }
+    },
     "/ai/v1/messages/{message_id}/feedback": {
       "put": {
         "operationId": "set_message_feedback_ai_v1_messages__message_id__feedback_put",
@@ -7710,6 +9827,25 @@
           }
         ],
         "summary": "Set Message Feedback",
+        "tags": ["ai-v1"]
+      }
+    },
+    "/ai/v1/metaphysics/availability": {
+      "get": {
+        "operationId": "get_metaphysics_availability_ai_v1_metaphysics_availability_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_bool_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Metaphysics Availability",
         "tags": ["ai-v1"]
       }
     },
@@ -8729,7 +10865,7 @@
           }
         },
         "summary": "Reset Password",
-        "tags": ["auth"]
+        "tags": ["identity"]
       }
     },
     "/auth/reset_password/request": {
@@ -8750,7 +10886,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponse_NoneType_"
+                  "$ref": "#/components/schemas/ApiResponse_VerificationChallenge_"
                 }
               }
             },
@@ -8768,7 +10904,7 @@
           }
         },
         "summary": "Request Reset Password",
-        "tags": ["auth"]
+        "tags": ["identity"]
       }
     },
     "/auth/session": {
@@ -8980,6 +11116,40 @@
           },
           {
             "in": "query",
+            "name": "categoryId",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Categoryid"
+            }
+          },
+          {
+            "in": "query",
+            "name": "tagId",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tagid"
+            }
+          },
+          {
+            "in": "query",
             "name": "sortBy",
             "required": false,
             "schema": {
@@ -9070,9 +11240,621 @@
         "tags": ["blog"]
       }
     },
+    "/blogs/archived": {
+      "get": {
+        "operationId": "archived_articles_blogs_archived_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "pageSize",
+            "required": false,
+            "schema": {
+              "default": 10,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Pagesize",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "keyword",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Keyword"
+            }
+          },
+          {
+            "in": "query",
+            "name": "categoryId",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Categoryid"
+            }
+          },
+          {
+            "in": "query",
+            "name": "tagId",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tagid"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sortBy",
+            "required": false,
+            "schema": {
+              "default": "archived_at",
+              "enum": ["created_at", "updated_at", "view_num", "archived_at"],
+              "title": "Sortby",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sortOrder",
+            "required": false,
+            "schema": {
+              "default": "desc",
+              "enum": ["asc", "desc"],
+              "title": "Sortorder",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_BlogPage_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "CookieSession": []
+          }
+        ],
+        "summary": "Archived Articles",
+        "tags": ["blog"]
+      }
+    },
+    "/blogs/drafts": {
+      "get": {
+        "operationId": "list_drafts_blogs_drafts_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_list_DraftSummary__"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "CookieSession": []
+          }
+        ],
+        "summary": "List Drafts",
+        "tags": ["blog"]
+      }
+    },
+    "/blogs/drafts/{draft_id}": {
+      "get": {
+        "operationId": "read_draft_blogs_drafts__draft_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "draft_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Draft Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_DraftDetail_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "CookieSession": []
+          }
+        ],
+        "summary": "Read Draft",
+        "tags": ["blog"]
+      },
+      "put": {
+        "operationId": "save_draft_blogs_drafts__draft_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "draft_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Draft Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DraftSave"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_DraftDetail_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "CookieSession": []
+          }
+        ],
+        "summary": "Save Draft",
+        "tags": ["blog"]
+      }
+    },
+    "/blogs/drafts/{draft_id}/publish": {
+      "post": {
+        "operationId": "publish_draft_blogs_drafts__draft_id__publish_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "draft_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Draft Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DraftPublish"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_DraftReceipt_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "CookieSession": []
+          }
+        ],
+        "summary": "Publish Draft",
+        "tags": ["blog"]
+      }
+    },
+    "/blogs/drafts/{draft_id}/schedule": {
+      "put": {
+        "operationId": "schedule_draft_blogs_drafts__draft_id__schedule_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "draft_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Draft Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DraftSchedule"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_DraftDetail_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "CookieSession": []
+          }
+        ],
+        "summary": "Schedule Draft",
+        "tags": ["blog"]
+      }
+    },
+    "/blogs/media": {
+      "get": {
+        "operationId": "own_images_blogs_media_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 12,
+              "maximum": 48,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_list_ArticleMedia__"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "CookieSession": []
+          }
+        ],
+        "summary": "Own Images",
+        "tags": ["blog"]
+      },
+      "post": {
+        "operationId": "upload_image_blogs_media_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_upload_image_blogs_media_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ArticleMedia_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "CookieSession": []
+          }
+        ],
+        "summary": "Upload Image",
+        "tags": ["blog"]
+      }
+    },
+    "/blogs/media/{media_id}": {
+      "delete": {
+        "operationId": "delete_image_blogs_media__media_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "media_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-f]{32}$",
+              "title": "Media Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_NoneType_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "CookieSession": []
+          }
+        ],
+        "summary": "Delete Image",
+        "tags": ["blog"]
+      }
+    },
+    "/blogs/media/{media_id}/preview": {
+      "get": {
+        "operationId": "preview_image_blogs_media__media_id__preview_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "media_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-f]{32}$",
+              "title": "Media Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "CookieSession": []
+          }
+        ],
+        "summary": "Preview Image",
+        "tags": ["blog"]
+      }
+    },
+    "/blogs/scheduling": {
+      "get": {
+        "operationId": "scheduling_available_blogs_scheduling_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_bool_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "CookieSession": []
+          }
+        ],
+        "summary": "Scheduling Available",
+        "tags": ["blog"]
+      }
+    },
     "/blogs/{blog_id}": {
       "delete": {
-        "description": "删除指定 ID 的博客\n\nArgs:\n    blog_id (str): 博客的 ID\n\nReturns:\n    dict: 包含删除成功消息的字典",
         "operationId": "delete_blog_blogs__blog_id__delete",
         "parameters": [
           {
@@ -9081,7 +11863,17 @@
             "required": true,
             "schema": {
               "title": "Blog Id",
-              "type": "string"
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "expected_revision",
+            "required": true,
+            "schema": {
+              "minimum": 0,
+              "title": "Expected Revision",
+              "type": "integer"
             }
           }
         ],
@@ -9208,6 +12000,61 @@
         "tags": ["blog"]
       }
     },
+    "/blogs/{blog_id}/archive": {
+      "put": {
+        "operationId": "archive_article_blogs__blog_id__archive_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "blog_id",
+            "required": true,
+            "schema": {
+              "title": "Blog Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BlogArchiveChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_NoneType_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "CookieSession": []
+          }
+        ],
+        "summary": "Archive Article",
+        "tags": ["blog"]
+      }
+    },
     "/blogs/{blog_id}/comments": {
       "get": {
         "operationId": "list_comments_blogs__blog_id__comments_get",
@@ -9324,6 +12171,217 @@
         ],
         "summary": "Create Comment",
         "tags": ["comments"]
+      }
+    },
+    "/blogs/{blog_id}/history": {
+      "get": {
+        "operationId": "blog_history_blogs__blog_id__history_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "blog_id",
+            "required": true,
+            "schema": {
+              "title": "Blog Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_list_BlogHistoryItem__"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "CookieSession": []
+          }
+        ],
+        "summary": "Blog History",
+        "tags": ["blog"]
+      }
+    },
+    "/blogs/{blog_id}/history/{revision}": {
+      "get": {
+        "operationId": "read_blog_revision_blogs__blog_id__history__revision__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "blog_id",
+            "required": true,
+            "schema": {
+              "title": "Blog Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "revision",
+            "required": true,
+            "schema": {
+              "title": "Revision",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_BlogHistoryDetail_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "CookieSession": []
+          }
+        ],
+        "summary": "Read Blog Revision",
+        "tags": ["blog"]
+      }
+    },
+    "/blogs/{blog_id}/media/{media_id}": {
+      "get": {
+        "operationId": "public_image_blogs__blog_id__media__media_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "blog_id",
+            "required": true,
+            "schema": {
+              "title": "Blog Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "media_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-f]{32}$",
+              "title": "Media Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Public Image",
+        "tags": ["blog"]
+      }
+    },
+    "/blogs/{blog_id}/views": {
+      "post": {
+        "operationId": "record_blog_view_blogs__blog_id__views_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "blog_id",
+            "required": true,
+            "schema": {
+              "title": "Blog Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_NoneType_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Record Blog View",
+        "tags": ["blog"]
       }
     },
     "/dictionaries/{code}": {

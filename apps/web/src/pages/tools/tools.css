@@ -37,10 +37,33 @@
   border-color: var(--color-accent);
   transform: translateY(-2px);
 }
-.tool-card h2 {
+.tool-card h2,
+.tool-guide h2 {
   margin: 0;
   color: var(--text-strong);
   font-size: var(--font-size-xl);
+}
+
+.tool-guide {
+  width: min(100%, 48rem);
+  margin-inline: auto;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+.tool-guide h1 {
+  font-size: var(--font-size-2xl);
+}
+
+.tool-guide section {
+  min-width: 0;
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--border-default);
+}
+
+.tool-guide pre {
+  padding: var(--space-3);
+  white-space: pre-wrap;
 }
 
 @media (max-width: 695px) {

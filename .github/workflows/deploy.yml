@@ -59,6 +59,7 @@ name: Deploy Sun World
 concurrency:
   group: ${{ github.event_name == 'pull_request' && format('deploy-sun-world-pr-{0}', github.event.pull_request.number) || 'deploy-sun-world-production' }}
   cancel-in-progress: false
+  queue: max
 
 permissions:
   contents: read
@@ -212,7 +213,7 @@ jobs:
               Dockerfile|apps/web/*|apps/web/**|packages/ai-composer/*|packages/ai-composer/**|packages/ai-ui/*|packages/ai-ui/**|packages/base-ui/*|packages/base-ui/**|packages/editor/*|packages/editor/**|packages/icons/*|packages/icons/**|packages/ui/*|packages/ui/**)
                 web_changed=true
                 ;;
-              deploy/frontend/Dockerfile.runtime|deploy/frontend/nginx.conf|deploy/frontend/verify_runtime_artifact.py)
+              deploy/frontend/Dockerfile.runtime|deploy/frontend/15-blog-api.envsh|deploy/frontend/blog-api-base.pattern|deploy/frontend/nginx.conf|deploy/frontend/verify_runtime_artifact.py|scripts/prerender-public-pages.mjs|scripts/web-ssg-utils.mjs)
                 web_changed=true
                 ;;
               deploy/backend/*.md|deploy/backend/**/*.md|deploy/frontend/*.md|deploy/frontend/**/*.md|scripts/*|scripts/**)
@@ -302,7 +303,10 @@ jobs:
         run: pnpm test:agent-worker
 
       - name: Test frontend runtime artifact verifier
-        run: python3 -m unittest discover -s tests/deploy -p 'test_frontend_runtime_artifact.py' -v
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y nginx
+          NGINX_BIN="$(command -v nginx)" python3 -m unittest discover -s tests/deploy -v
 
   quality-web:
     name: Frontend checks
@@ -351,6 +355,9 @@ jobs:
           VITE_TELEMETRY_ENDPOINT: ${{ vars.VITE_TELEMETRY_ENDPOINT || 'https://api.sunworld.site/telemetry/events' }}
         run: pnpm check:web
 
+      - name: Run editor package tests
+        run: pnpm test:editor
+
       - name: Run UI package tests
         run: pnpm test:ui
 
@@ -381,6 +388,7 @@ jobs:
           fi
           test -f apps/web/dist/index.html
           test -f apps/web/dist/spa.html
+          test -s apps/web/dist/_article-app-head.html
           test -d apps/web/dist/assets
           unsupported_entry="$(find apps/web/dist -mindepth 1 ! -type f ! -type d -print -quit)"
           if [ -n "$unsupported_entry" ]; then
@@ -807,9 +815,8 @@ jobs:
           git checkout main
           git pull --ff-only origin main
 
-          current_sha="$(git rev-parse HEAD)"
-          if [ "$current_sha" != "$IMAGE_TAG" ]; then
-            echo "Server main is at $current_sha, expected $IMAGE_TAG." >&2
+          if ! [[ "$IMAGE_TAG" =~ ^[0-9a-f]{40}$ ]] || ! git merge-base --is-ancestor "$IMAGE_TAG" origin/main; then
+            echo "Requested revision is not on origin/main." >&2
             exit 1
           fi
           if ! git diff --quiet -- || ! git diff --cached --quiet -- || \
@@ -817,19 +824,11 @@ jobs:
             echo "Server repository changed while preparing the frontend build." >&2
             exit 1
           fi
-          for release_file in \
-            deploy/frontend/Dockerfile.runtime \
-            deploy/frontend/nginx.conf \
-            deploy/frontend/verify_runtime_artifact.py; do
-            test -f "$release_file"
-            if ! git cat-file blob "$IMAGE_TAG:$release_file" | cmp -s - "$release_file"; then
-              echo "Server deployment file does not match $IMAGE_TAG: $release_file" >&2
-              exit 1
-            fi
-          done
-
           install -d -m 700 "$STAGING_ROOT"
           WORK_ROOT="$(mktemp -d "$STAGING_ROOT/frontend-$IMAGE_TAG-$WORKFLOW_RUN_ID-$WORKFLOW_RUN_ATTEMPT.XXXXXX")"
+          mkdir "$WORK_ROOT/source"
+          git archive "$IMAGE_TAG" deploy/frontend | tar -x -C "$WORK_ROOT/source"
+          cd "$WORK_ROOT/source"
           WORK_DIR="$WORK_ROOT/context"
           python3 deploy/frontend/verify_runtime_artifact.py \
             --archive "$EXPECTED_ARCHIVE" \
@@ -844,8 +843,10 @@ jobs:
             --expected-uncompressed-bytes "$EXPECTED_UNCOMPRESSED_BYTES"
           test -f "$WORK_DIR/dist/index.html"
           test -f "$WORK_DIR/dist/spa.html"
+          test -s "$WORK_DIR/dist/_article-app-head.html"
           test -d "$WORK_DIR/dist/assets"
           cp deploy/frontend/nginx.conf "$WORK_DIR/nginx.conf"
+          cp deploy/frontend/15-blog-api.envsh deploy/frontend/blog-api-base.pattern "$WORK_DIR/"
           if ! sudo docker image inspect "$RUNTIME_BASE_IMAGE" >/dev/null 2>&1; then
             if ! sudo docker container inspect my-frontend >/dev/null 2>&1 || \
               [ "$(sudo docker inspect --format '{{.State.Running}}' my-frontend)" != "true" ] || \
@@ -866,13 +867,24 @@ jobs:
             echo "Local frontend runtime base image ID is invalid." >&2
             exit 1
           fi
+          # The verified manifest travels with the compiled browser assets.
+          article_api_base="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["build"]["vite_base_url"])' "$EXPECTED_MANIFEST")"
           sudo docker build --pull=false --network=none --progress=plain \
             --build-arg "RUNTIME_BASE_IMAGE=$RUNTIME_BASE_IMAGE" \
+            --build-arg "BLOG_PUBLIC_API_ORIGIN=$article_api_base" \
             --label "org.opencontainers.image.revision=$IMAGE_TAG" \
             --label "site.sunworld.frontend.dist-archive-sha256=$EXPECTED_ARCHIVE_SHA256" \
             --label "site.sunworld.frontend.runtime-base-id=$runtime_base_image_id" \
             -t "$FRONTEND_IMAGE" \
             -f deploy/frontend/Dockerfile.runtime "$WORK_DIR"
+          # Validate the baked-in API base with the real entrypoint. Substitute
+          # DNS locally so a correctly configured image also passes offline.
+          article_api_host="$(python3 -c 'from urllib.parse import urlsplit; import sys; print(urlsplit(sys.argv[1]).hostname)' "$article_api_base")"
+          article_dns=()
+          if [[ "$article_api_host" != *:* ]]; then
+            article_dns+=(--add-host "$article_api_host:127.0.0.1")
+          fi
+          sudo docker run --rm --network=none "${article_dns[@]}" "$FRONTEND_IMAGE" nginx -t
           sudo docker image inspect "$FRONTEND_IMAGE" >/dev/null
           [ "$(sudo docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$FRONTEND_IMAGE")" = "$IMAGE_TAG" ]
           sudo docker image prune -f
@@ -979,9 +991,8 @@ jobs:
           git checkout main
           git pull --ff-only origin main
 
-          current_sha="$(git rev-parse HEAD)"
-          if [ "$current_sha" != "$IMAGE_TAG" ]; then
-            echo "Server main is at $current_sha, expected $IMAGE_TAG." >&2
+          if ! [[ "$IMAGE_TAG" =~ ^[0-9a-f]{40}$ ]] || ! git merge-base --is-ancestor "$IMAGE_TAG" origin/main; then
+            echo "Requested revision is not on origin/main." >&2
             exit 1
           fi
           if ! git diff --quiet -- || ! git diff --cached --quiet -- || \
@@ -990,6 +1001,10 @@ jobs:
             exit 1
           fi
 
+          API_BUILD_ROOT="$(mktemp -d)"
+          trap 'rm -rf -- "$API_BUILD_ROOT"' EXIT
+          git archive "$IMAGE_TAG" apps/api | tar -x -C "$API_BUILD_ROOT"
+          cd "$API_BUILD_ROOT"
           sudo docker build --progress=plain -t "$API_IMAGE" -f apps/api/Dockerfile apps/api
           sudo docker image prune -f
           REMOTE
@@ -1259,6 +1274,211 @@ jobs:
             exit "$status"
           }
 
+          full_exit_trap() {
+            local status="$?"
+            if [ "$status" -ne 0 ]; then
+              if [ -n "$PREVIOUS_API_CONTAINER_ID" ] && sudo docker container inspect sun-world-api-identity-backup >/dev/null 2>&1; then
+                restore_identity_api
+              fi
+              if [ -n "$LEGACY_FRONTEND_CONTAINER_ID" ] && sudo docker container inspect my-frontend-identity-backup >/dev/null 2>&1; then
+                restore_identity_frontend
+              fi
+            fi
+            exit "$status"
+          }
+
+          blog_manifest_sha256() {
+            python3 -c '
+          import hashlib, json, sys
+          raw = sys.stdin.buffer.read()
+          if json.loads(raw).get("app") != "@sun-world/blog":
+              sys.exit("Unexpected frontend manifest")
+          print(hashlib.sha256(raw).hexdigest())'
+          }
+
+          http_sha256() {
+            curl --fail --silent --show-error --max-time 8 -H 'Cache-Control: no-cache' -H 'Accept-Encoding: identity' "$1" | sha256sum | cut -d' ' -f1
+          }
+
+          verify_api_ready() {
+            curl -fsS --max-time 8 -w '\n%{http_code}' "$1" | python3 -c '
+          import json, sys
+          body, _, status = sys.stdin.read().rpartition("\n")
+          sys.exit(0 if status == "200" and json.loads(body).get("status") == "ready" else 1)'
+          }
+
+          verify_document_api() {
+            curl -sS --max-time 8 -D - -o /dev/null "$1/blogs/0/document" | tr -d '\r' | grep -Fxiq 'x-blog-document-version: 1'
+          }
+
+          frontend_article_protocol() {
+            # Read the routing contract from the target image, including images
+            # built before article documents or Nginx templates existed.
+            sudo docker run --rm --network=none --entrypoint sh "$1" -ec '
+              conf=/etc/nginx/templates/default.conf.template
+              [ -f "$conf" ] || conf=/etc/nginx/conf.d/default.conf
+              test -s "$conf"
+              if grep -Fq "/_article-app-head.html" "$conf"; then
+                grep -Eq "<script[^>]*type=\"module\"" /usr/share/nginx/html/_article-app-head.html
+                echo live
+              elif grep -Fq "/visibility" "$conf"; then
+                echo visibility
+              else
+                if [ "$1" = candidate ]; then
+                  root=/usr/share/nginx/html
+                  if [ -e "$root/blog" ] || [ -L "$root/blog" ]; then
+                    entries="$(find "$root/blog" ! -type d -print)"
+                    if [ -n "$entries" ]; then echo "Static rollback image contains archived articles." >&2; exit 1; fi
+                  fi
+                  for map in "$root"/sitemap*.xml; do
+                    [ -e "$map" ] || continue
+                    if grep -Eiq "/blog(/[0-9]+|[?]id=[0-9]+)" "$map"; then
+                      echo "Static rollback sitemap contains archived article URLs." >&2; exit 1
+                    else
+                      [ "$?" -eq 1 ] || exit 1
+                    fi
+                  done
+                fi
+                echo static
+              fi' probe "${2:-current}"
+          }
+
+          frontend_article_base() {
+            local base
+            base="$(sudo docker "$@" -ec '
+              if [ -f /docker-entrypoint.d/15-blog-api.envsh ]; then
+                . /docker-entrypoint.d/15-blog-api.envsh
+                printf "%s%s" "$BLOG_UPSTREAM_ORIGIN" "$BLOG_UPSTREAM_PATH"
+              else
+                printf "%s" "${BLOG_PUBLIC_API_ORIGIN:-https://api.sunworld.site}"
+              fi')" || return 1
+            case "$base" in
+              https://*) ;;
+              *) echo "Invalid production frontend article API address." >&2; return 1 ;;
+            esac
+            while [[ "$base" == */ ]]; do base="${base%/}"; done
+            printf '%s' "$base"
+          }
+
+          local_article_protocol() {
+            # Additional ingress bases for this same service are declared on
+            # the deployment host, one HTTPS base per line (including a prefix).
+            python3 - "$1" "$2" "${LOCAL_ARTICLE_API_BASES_FILE:-/home/lighthouse/.config/blog_end/local-article-api-bases}" <<'PYLOCAL'
+          from pathlib import Path
+          import sys
+          from urllib.parse import quote, urlsplit
+          import re
+
+          protocol, base, config = sys.argv[1:]
+          if protocol == "static":
+              print("static")
+              sys.exit(0)
+          def endpoint(value):
+              url = urlsplit(value)
+              if url.scheme != "https" or not url.hostname or url.username is not None or url.password is not None or url.query or url.fragment:
+                  raise ValueError("Local article API bases must be absolute HTTPS base URLs")
+              path = re.sub(r"[^\x00-\x7f]+", lambda m: quote(m[0], safe=""), url.path)
+              path = re.sub(r"%[0-9A-Fa-f]{2}", lambda m: m[0].upper(), path)
+              return (url.hostname.rstrip("."), url.port or 443), path.rstrip("/")
+          origin, path = endpoint(base)
+          aliases = ["https://api.sunworld.site"]
+          try:
+              aliases += [line.strip() for line in Path(config).read_text().splitlines() if line.strip() and not line.lstrip().startswith("#")]
+          except FileNotFoundError:
+              pass
+          local = any(origin == authority and (path == prefix or path.startswith(prefix + "/"))
+                      for authority, prefix in map(endpoint, aliases))
+          print(protocol if local else "static")
+          PYLOCAL
+          }
+
+          verify_article_api() {
+            local origin="$1" protocol="$2" status
+            [ "$protocol" != static ] || return 0
+            status="$(curl -sS --max-time 8 -o /dev/null -w '%{http_code}' "$origin/blogs/0/visibility")" || return 1
+            [ "$status" = "403" ] || { echo "Blog API visibility check failed." >&2; return 1; }
+            if [ "$protocol" = live ]; then
+              verify_document_api "$origin" || return 1
+            fi
+            verify_article_sitemap "$origin/blogs/public/sitemap.xml"
+          }
+
+          verify_article_sitemap() {
+            curl -fsS --max-time 8 "$1" | python3 -c '
+          import sys, xml.etree.ElementTree as ET
+          sys.exit(0 if ET.parse(sys.stdin).getroot().tag == "{http://www.sitemaps.org/schemas/sitemap/0.9}urlset" else 1)'
+          }
+
+          verify_blog_origin() {
+            local origin="$1" manifest_sha="$2" actual_home expected_home missing
+            [ "$(http_sha256 "$origin/build-manifest.json")" = "$manifest_sha" ] || return 1
+            actual_home="$(http_sha256 "$origin/")" || return 1
+            expected_home="$(sudo docker exec my-frontend sha256sum /usr/share/nginx/html/index.html)" || return 1
+            if [ "${expected_home%% *}" != "$actual_home" ]; then
+              # Some historical images served the SPA shell at the root.
+              if [ "${3:-false}" = "true" ] && [ "$TARGET_ARTICLE_PROTOCOL" != static ]; then return 1; fi
+              expected_home="$(sudo docker exec my-frontend sha256sum /usr/share/nginx/html/spa.html)" || return 1
+              [ "${expected_home%% *}" = "$actual_home" ] || return 1
+            fi
+            [ "${3:-false}" = "true" ] || return 0
+            if [ "$TARGET_ARTICLE_PROTOCOL" != static ]; then
+              for missing in /blog/0 /blog/0.html; do
+                [ "$(curl -sS --max-time 8 -o /dev/null -w '%{http_code}' "$origin$missing")" = "404" ] || return 1
+              done
+              verify_article_sitemap "$origin/sitemap-articles.xml" || return 1
+            fi
+            curl -fsS --max-time 8 "$origin/" | python3 -c '
+          from html.parser import HTMLParser
+          import sys
+          class FilingLink(HTMLParser):
+              linked = found = False
+              def handle_starttag(self, tag, attrs):
+                  if tag == "a":
+                      self.linked = dict(attrs).get("href") == "https://beian.miit.gov.cn/"
+              def handle_endtag(self, tag):
+                  if tag == "a":
+                      self.linked = False
+              def handle_data(self, data):
+                  if self.linked and "豫ICP备2024081960号" in data:
+                      self.found = True
+          parser = FilingLink()
+          parser.feed(sys.stdin.read())
+          sys.exit(0 if parser.found else 1)'
+          }
+
+          CURRENT_ARTICLE_BASE=https://api.sunworld.site
+          TARGET_ARTICLE_BASE=https://api.sunworld.site
+          CURRENT_ARTICLE_PROTOCOL=static
+          if [ "$API_CHANGED" = "true" ] && current_image="$(sudo docker inspect --format '{{.Image}}' my-frontend 2>/dev/null)"; then
+            CURRENT_ARTICLE_PROTOCOL="$(frontend_article_protocol "$current_image")"
+            if [ "$CURRENT_ARTICLE_PROTOCOL" != static ]; then
+              CURRENT_ARTICLE_BASE="$(frontend_article_base exec my-frontend sh)"
+            fi
+          fi
+          TARGET_ARTICLE_PROTOCOL=static
+          if [ "$WEB_CHANGED" = "true" ] || [ "$SCHEMA_MODE" = "full" ]; then
+            CURRENT_BLOG_IMAGE_ID="$(sudo docker inspect --format '{{.Image}}' my-frontend)"
+            sudo docker port my-frontend 80/tcp | grep -Eq ':8081$'
+            CURRENT_BLOG_MANIFEST="$(sudo docker exec my-frontend cat /usr/share/nginx/html/build-manifest.json | blog_manifest_sha256)"
+            verify_blog_origin http://127.0.0.1:8081 "$CURRENT_BLOG_MANIFEST"
+            verify_blog_origin https://blog.sunworld.site "$CURRENT_BLOG_MANIFEST"
+            EXPECTED_BLOG_IMAGE_ID="$CURRENT_BLOG_IMAGE_ID"
+            EXPECTED_BLOG_MANIFEST="$CURRENT_BLOG_MANIFEST"
+            if [ "$WEB_CHANGED" = "true" ]; then
+              EXPECTED_BLOG_IMAGE_ID="$(sudo docker image inspect --format '{{.Id}}' "$FRONTEND_IMAGE")"
+              TARGET_ARTICLE_PROTOCOL="$(frontend_article_protocol "$EXPECTED_BLOG_IMAGE_ID" candidate)"
+              case "$TARGET_ARTICLE_PROTOCOL" in
+                live) ;;
+                static|visibility) [ "$DEPLOYMENT_MODE" = "deploy-existing" ] || { echo "New frontend builds must serve live article documents." >&2; exit 1; } ;;
+                *) echo "Unknown target frontend article protocol." >&2; exit 1 ;;
+              esac
+              if [ "$TARGET_ARTICLE_PROTOCOL" != static ]; then
+                TARGET_ARTICLE_BASE="$(frontend_article_base run --rm --network=none --entrypoint sh "$EXPECTED_BLOG_IMAGE_ID")"
+              fi
+              EXPECTED_BLOG_MANIFEST="$(sudo docker run --rm --network=none --entrypoint cat "$EXPECTED_BLOG_IMAGE_ID" /usr/share/nginx/html/build-manifest.json | blog_manifest_sha256)"
+            fi
+          fi
+
           check_qq_only_auth_methods() {
             python3 -c 'import json, sys; payload = json.load(sys.stdin); methods = payload.get("data", []) if isinstance(payload, dict) else []; oauth = [item for item in methods if isinstance(item, dict) and item.get("id") in {"google", "qq", "wechat"}]; actual = {item.get("id"): item.get("enabled") for item in oauth}; expected = {"google": False, "qq": True, "wechat": False}; valid = len(oauth) == len(expected) and all(actual.get(provider) is enabled for provider, enabled in expected.items()); raise SystemExit(0 if valid else 1)' 2>/dev/null
           }
@@ -1266,6 +1486,7 @@ jobs:
           API_MOUNTS=(
             -v /home/lighthouse/.config/blog_end:/home/lighthouse/.config/blog_end:ro
             -v /data/blog:/data/blog
+            -v /data/sun-world-private/media:/data/blog/private-media
           )
           if [ -d /home/lighthouse/blog/blog_end/src/conf ]; then
             API_MOUNTS+=(
@@ -1333,10 +1554,26 @@ jobs:
               sudo nginx -T 2>&1 |
                 python3 /home/lighthouse/blog/sun-world/scripts/check-oauth-callback-log-safety.py --nginx-dump
               sudo docker image inspect "$API_IMAGE" >/dev/null
+              # Use the contract and connection code shipped by the selected
+              # image (including older rollback images), without applying DDL.
+              sudo docker run --rm -i --network host \
+                -e BLOG_RUNTIME_ENV=production "${API_MOUNTS[@]}" \
+                "$API_IMAGE" /bin/bash -lc 'set -eu; set -a; . /home/lighthouse/.config/blog_end/auth.env; set +a; exec python -' <<'PYCHAT'
+          from contextlib import closing
+          from src.database.mysql.schema_migration import MYSQL_SCHEMA, build_plan, connect_mysql, load_api_config
+          tables = {name: MYSQL_SCHEMA[name] for name in ("ai_conversations", "ai_messages", "ai_edit_receipts", "ai_message_attachments", "ai_run_outcomes", "ai_provider_catalog", "ai_provider_profiles", "blog", "blog_drafts", "blog_history", "blog_media", "blog_draft_media", "blog_body_media", "blog_comments") if name in MYSQL_SCHEMA}
+          config = load_api_config()
+          with closing(connect_mysql(config)) as connection:
+              pending, errors = build_plan(connection, config["mysql"]["db"], tables)
+          if pending or errors:
+              for issue in [*errors, *pending]:
+                  print(issue.splitlines()[0])
+              raise SystemExit("Candidate chat or blog schema is not ready. Apply its full migration before scoped identity cutover.")
+          PYCHAT
               sudo docker run --rm --network host \
                 -e BLOG_RUNTIME_ENV=production \
                 "${API_MOUNTS[@]}" \
-                "$API_IMAGE" /bin/sh -lc 'set -euo pipefail; set -a; . /home/lighthouse/.config/blog_end/auth.env; set +a; python -m src.modules.identity.redis_capability_preflight; python -m src.database.mysql.identity_schema_migration --mode plan; python -m src.modules.identity.qq_outbound_preflight'
+                "$API_IMAGE" /bin/bash -lc 'set -euo pipefail; set -a; . /home/lighthouse/.config/blog_end/auth.env; set +a; python -m src.modules.identity.redis_capability_preflight; python -m src.database.mysql.identity_schema_migration --mode plan; python -m src.modules.identity.qq_outbound_preflight'
               if [ "$WEB_CHANGED" = "true" ]; then
                 sudo docker image inspect "$FRONTEND_IMAGE" >/dev/null
                 if sudo docker container inspect my-frontend-identity-backup >/dev/null 2>&1; then
@@ -1397,70 +1634,32 @@ jobs:
               ;;
           esac
 
-          if [ "$WEB_CHANGED" = "true" ] && [ "$SCHEMA_MODE" = "full" ]; then
-            sudo docker image inspect "$FRONTEND_IMAGE" >/dev/null
-            if sudo docker container inspect my-frontend-identity-backup >/dev/null 2>&1; then
-              echo "Frontend deploy found a stale rollback container." >&2
-              exit 1
-            fi
-            if ! sudo docker container inspect my-frontend >/dev/null 2>&1 || \
-              [ "$(sudo docker inspect --format '{{.State.Running}}' my-frontend 2>/dev/null || true)" != "true" ] || \
-              ! curl -fsSI http://127.0.0.1:8081 >/dev/null; then
-              echo "Frontend deploy requires the current container to be running and healthy." >&2
-              exit 1
-            fi
-            LEGACY_FRONTEND_CONTAINER_ID="$(sudo docker inspect --format '{{.Id}}' my-frontend)"
-            LEGACY_FRONTEND_IMAGE="$(sudo docker inspect --format '{{.Config.Image}}' my-frontend)"
-            trap identity_frontend_exit_trap EXIT
-            trap 'exit 130' HUP INT TERM
-            sudo docker rename my-frontend my-frontend-identity-backup
-            IDENTITY_FRONTEND_ROLLBACK_ACTIVE=true
-            sudo docker stop my-frontend-identity-backup >/dev/null
-            sudo docker run -d --restart unless-stopped --name my-frontend -p 8081:80 "$FRONTEND_IMAGE"
-            FRONTEND_LOCAL_READY=false
-            for attempt in $(seq 1 20); do
-              if curl -fsSI http://127.0.0.1:8081 >/dev/null; then
-                FRONTEND_LOCAL_READY=true
-                break
-              fi
-              sleep 2
-            done
-            if [ "$FRONTEND_LOCAL_READY" != "true" ]; then
-              sudo docker ps -a --filter name=my-frontend >&2 || true
-              sudo docker inspect --format 'frontend status={{.State.Status}} exit={{.State.ExitCode}} error={{.State.Error}}' my-frontend >&2 || true
-              sudo docker logs --tail 120 my-frontend >&2 || true
-              echo "New frontend container failed local port-8081 health." >&2
-              exit 1
-            fi
-          elif [ "$WEB_CHANGED" = "true" ]; then
-            echo "Deferring frontend cutover until the scoped API cutover is healthy."
-          else
-            echo "No frontend deploy needed."
-          fi
-
           if [ "$API_CHANGED" = "true" ]; then
             sudo docker image inspect "$API_IMAGE" >/dev/null
             case "$SCHEMA_MODE" in
               full)
                 sudo docker run --rm --network host \
                   "${API_MOUNTS[@]}" \
-                  "$API_IMAGE" /bin/sh -lc 'set -euo pipefail; set -a; . /home/lighthouse/.config/blog_end/auth.env; set +a; python -m src.database.mysql.schema_migration --mode apply; python -m src.database.mysql.default_ai_provider_seed --apply'
+                  "$API_IMAGE" /bin/bash -lc 'set -euo pipefail; set -a; . /home/lighthouse/.config/blog_end/auth.env; set +a; python -m src.database.mysql.schema_migration --mode apply; python -m src.database.mysql.default_ai_provider_seed --apply'
                 ;;
               identity-20260829)
                 sudo docker run --rm --network host \
                   "${API_MOUNTS[@]}" \
-                  "$API_IMAGE" /bin/sh -lc 'set -euo pipefail; set -a; . /home/lighthouse/.config/blog_end/auth.env; set +a; python -m src.database.mysql.identity_schema_migration --mode apply --acknowledge "$1"; python -m src.database.mysql.identity_schema_migration --mode validate' \
+                  "$API_IMAGE" /bin/bash -lc 'set -euo pipefail; set -a; . /home/lighthouse/.config/blog_end/auth.env; set +a; python -m src.database.mysql.identity_schema_migration --mode apply --acknowledge "$1"; python -m src.database.mysql.identity_schema_migration --mode validate' \
                   identity-migration "$IDENTITY_SCHEMA_ACK"
                 ;;
             esac
 
-            API_CORS_ORIGINS="https://sunworld.site,https://www.sunworld.site,https://zsf.shopping,https://www.zsf.shopping"
-            API_CSRF_ALLOWED_ORIGINS="https://sunworld.site,https://www.sunworld.site,https://api.sunworld.site"
+            API_CORS_ORIGINS="https://blog.sunworld.site,https://sunworld.site,https://www.sunworld.site,https://zsf.shopping,https://www.zsf.shopping"
+            API_CSRF_ALLOWED_ORIGINS="https://blog.sunworld.site,https://sunworld.site,https://www.sunworld.site,https://api.sunworld.site"
             API_ENV=(
               -e BLOG_RUNTIME_ENV=production
+              -e AUTH_PUBLIC_WEB_ORIGIN=https://blog.sunworld.site
               -e BLOG_SECRET_ENV_FILE=/home/lighthouse/.config/blog_end/auth.env
+              -e SUN_WORLD_IMAGE_PUBLIC_BASE_URL=https://api.sunworld.site/static/imgs
               -e BLOG_CORS_ORIGINS="$API_CORS_ORIGINS"
               -e AUTH_CSRF_ALLOWED_ORIGINS="$API_CSRF_ALLOWED_ORIGINS"
+              -e BLOG_MEDIA_DIR=/data/blog/private-media
               -e BLOG_AUDIT_LOG_DIR=/data/blog/audit-logs
               -e AI_PROVIDER_ALLOWED_HOSTS=api.deepseek.com,openrouter.ai,api.openai.com
               -e AI_PROVIDER_ALLOWED_INSECURE_ORIGINS=http://211.141.18.165:6195
@@ -1469,11 +1668,12 @@ jobs:
             sudo docker rm -f sun-world-api-candidate || true
             sudo docker run -d --name sun-world-api-candidate --network host \
               "${API_ENV[@]}" \
+              -e BLOG_ROLLOUT_LOCK=/run/candidate-writes-disabled \
               -e BLOG_PORT=18000 \
               "${API_MOUNTS[@]}" \
               "$API_IMAGE"
             for attempt in $(seq 1 20); do
-              if curl -fsS http://127.0.0.1:18000/healthz >/dev/null; then
+              if verify_api_ready http://127.0.0.1:18000/readyz; then
                 break
               fi
               if [ "$attempt" -eq 20 ]; then
@@ -1486,6 +1686,29 @@ jobs:
               fi
               sleep 2
             done
+            # The active frontend must work while the API changes, and the
+            # incoming frontend must work after the following frontend cutover.
+            CURRENT_LOCAL_ARTICLE_PROTOCOL="$(local_article_protocol "$CURRENT_ARTICLE_PROTOCOL" "$CURRENT_ARTICLE_BASE")"
+            TARGET_LOCAL_ARTICLE_PROTOCOL="$(local_article_protocol "$TARGET_ARTICLE_PROTOCOL" "$TARGET_ARTICLE_BASE")"
+            case "$CURRENT_LOCAL_ARTICLE_PROTOCOL:$TARGET_LOCAL_ARTICLE_PROTOCOL" in
+              live:*|*:live) REQUIRED_ARTICLE_PROTOCOL=live ;;
+              visibility:*|*:visibility) REQUIRED_ARTICLE_PROTOCOL=visibility ;;
+              *) REQUIRED_ARTICLE_PROTOCOL=static ;;
+            esac
+            if ! verify_article_api http://127.0.0.1:18000 "$REQUIRED_ARTICLE_PROTOCOL"; then
+              echo "Candidate API cannot serve the required article protocol." >&2
+              sudo docker rm -f sun-world-api-candidate >/dev/null
+              exit 1
+            fi
+            # Verify the effective candidate middleware after its mounted configuration is loaded.
+            # /healthz only accepts GET. POST reaching routing yields 405 without any data write.
+            if ! curl -fsS --max-time 5 -D - -o /dev/null -H 'Origin: https://blog.sunworld.site' http://127.0.0.1:18000/healthz | tr -d '\r' | grep -Fxiq 'access-control-allow-origin: https://blog.sunworld.site' || \
+              [ "$(curl -sS --max-time 5 -o /dev/null -w '%{http_code}' -X POST -b 'access_token=origin-probe' -H 'Origin: https://blog.sunworld.site' http://127.0.0.1:18000/healthz)" != "405" ] || \
+              [ "$(curl -sS --max-time 5 -o /dev/null -w '%{http_code}' -X POST -b 'access_token=origin-probe' -H 'Origin: https://untrusted.invalid' http://127.0.0.1:18000/healthz)" != "403" ]; then
+              echo "Candidate API failed the blog browser-origin checks." >&2
+              sudo docker rm -f sun-world-api-candidate >/dev/null
+              exit 1
+            fi
             if [ "$SCHEMA_MODE" = "identity-20260829" ] && \
               ! curl -fsS http://127.0.0.1:18000/auth/methods | check_qq_only_auth_methods; then
               echo "Candidate API does not report the reviewed QQ-only OAuth matrix." >&2
@@ -1495,16 +1718,37 @@ jobs:
 
             sudo systemctl stop blog-api.service || true
             sudo systemctl disable blog-api.service || true
-            sudo docker rm -f sun-world-api || true
+            if [ "$SCHEMA_MODE" = "full" ]; then
+              if sudo docker container inspect sun-world-api-identity-backup >/dev/null 2>&1; then
+                echo "API deploy found a stale rollback container." >&2
+                exit 1
+              fi
+              PREVIOUS_API_CONTAINER_ID="$(sudo docker inspect --format '{{.Id}}' sun-world-api)"
+              PREVIOUS_API_IMAGE="$(sudo docker inspect --format '{{.Config.Image}}' sun-world-api)"
+              trap full_exit_trap EXIT
+              trap 'exit 130' HUP INT TERM
+              sudo docker rename sun-world-api sun-world-api-identity-backup
+              sudo docker stop sun-world-api-identity-backup >/dev/null
+            fi
+            # The old reader may not understand revisioned writes. Hold an OS
+            # lock until this shell can no longer roll back the replacement API.
+            BLOG_LOCK_DIR="$HOME/.local/state/sun-world"
+            install -d -m 700 "$BLOG_LOCK_DIR"
+            BLOG_WRITE_LOCK="$BLOG_LOCK_DIR/blog-write-cutover.lock"
+            exec 8>>"$BLOG_WRITE_LOCK"
+            flock -x 8
             sudo docker run -d --restart unless-stopped --name sun-world-api --network host \
               "${API_ENV[@]}" \
+              -e BLOG_SCHEDULER_ENABLED=1 \
+              -e BLOG_ROLLOUT_LOCK=/run/blog-write-cutover.lock \
+              -v "$BLOG_WRITE_LOCK:/run/blog-write-cutover.lock:ro" \
               -e BLOG_PORT=8000 \
               "${API_MOUNTS[@]}" \
               "$API_IMAGE"
 
             API_READY=false
             for attempt in $(seq 1 20); do
-              if curl -fsS http://127.0.0.1:8000/healthz >/dev/null; then
+              if verify_api_ready http://127.0.0.1:8000/readyz; then
                 API_READY=true
                 break
               fi
@@ -1514,18 +1758,11 @@ jobs:
               sudo docker ps -a --filter name=sun-world-api >&2 || true
               sudo docker inspect --format 'api status={{.State.Status}} exit={{.State.ExitCode}} error={{.State.Error}}' sun-world-api >&2 || true
               sudo docker logs --tail 120 sun-world-api >&2 || true
-              sudo docker rm -f sun-world-api || true
-              if [ "$SCHEMA_MODE" = "full" ]; then
-                sudo systemctl enable blog-api.service || true
-                sudo systemctl start blog-api.service || true
-                echo "Docker API container failed production health check; rolled back to blog-api.service." >&2
-              else
-                echo "Docker API container failed production health check; the maintenance trap will restore the previous API container." >&2
-              fi
+              echo "New API failed local readiness; restoring the previous container." >&2
               exit 1
             fi
             for attempt in $(seq 1 10); do
-              if curl -fsS https://api.sunworld.site/healthz >/dev/null; then
+              if verify_api_ready https://api.sunworld.site/readyz; then
                 break
               fi
               if [ "$attempt" -eq 10 ]; then
@@ -1534,6 +1771,8 @@ jobs:
               fi
               sleep 2
             done
+            verify_article_api "$CURRENT_ARTICLE_BASE" "$CURRENT_LOCAL_ARTICLE_PROTOCOL"
+            verify_article_api "$TARGET_ARTICLE_BASE" "$TARGET_LOCAL_ARTICLE_PROTOCOL"
             if [ "$SCHEMA_MODE" = "identity-20260829" ] && \
               ! curl -fsS https://api.sunworld.site/auth/methods | check_qq_only_auth_methods; then
               echo "Public API does not report the reviewed QQ-only OAuth matrix." >&2
@@ -1542,12 +1781,14 @@ jobs:
             if [ "$SCHEMA_MODE" = "identity-20260829" ]; then
               IDENTITY_MAINTENANCE_ACTIVE=false
               trap - EXIT HUP INT TERM
+              exec 8>&-
               sudo systemctl stop blog-api.service >/dev/null 2>&1 || true
               sudo systemctl disable blog-api.service >/dev/null 2>&1 || true
               if ! sudo docker rm sun-world-api-identity-backup >/dev/null; then
                 echo "New API is healthy, but the stopped rollback container requires manual cleanup." >&2
               fi
               if [ "$WEB_CHANGED" = "true" ]; then
+                verify_article_api "$TARGET_ARTICLE_BASE" "$TARGET_ARTICLE_PROTOCOL"
                 trap identity_frontend_exit_trap EXIT
                 trap 'exit 130' HUP INT TERM
                 sudo docker rename my-frontend my-frontend-identity-backup
@@ -1575,27 +1816,67 @@ jobs:
             echo "No API schema apply needed."
           fi
 
+          if [ "$WEB_CHANGED" = "true" ] && [ "$SCHEMA_MODE" = "full" ]; then
+            sudo docker image inspect "$FRONTEND_IMAGE" >/dev/null
+            if sudo docker container inspect my-frontend-identity-backup >/dev/null 2>&1; then
+              echo "Frontend deploy found a stale rollback container." >&2
+              exit 1
+            fi
+            if ! sudo docker container inspect my-frontend >/dev/null 2>&1 || \
+              [ "$(sudo docker inspect --format '{{.State.Running}}' my-frontend 2>/dev/null || true)" != "true" ] || \
+              ! curl -fsSI http://127.0.0.1:8081 >/dev/null; then
+              echo "Frontend deploy requires the current container to be running and healthy." >&2
+              exit 1
+            fi
+            LEGACY_FRONTEND_CONTAINER_ID="$(sudo docker inspect --format '{{.Id}}' my-frontend)"
+            LEGACY_FRONTEND_IMAGE="$(sudo docker inspect --format '{{.Config.Image}}' my-frontend)"
+            verify_article_api "$TARGET_ARTICLE_BASE" "$TARGET_ARTICLE_PROTOCOL"
+            trap full_exit_trap EXIT
+            trap 'exit 130' HUP INT TERM
+            sudo docker rename my-frontend my-frontend-identity-backup
+            IDENTITY_FRONTEND_ROLLBACK_ACTIVE=true
+            sudo docker stop my-frontend-identity-backup >/dev/null
+            sudo docker run -d --restart unless-stopped --name my-frontend -p 8081:80 "$FRONTEND_IMAGE"
+            FRONTEND_LOCAL_READY=false
+            for attempt in $(seq 1 20); do
+              if curl -fsSI http://127.0.0.1:8081 >/dev/null; then
+                FRONTEND_LOCAL_READY=true
+                break
+              fi
+              sleep 2
+            done
+            if [ "$FRONTEND_LOCAL_READY" != "true" ]; then
+              sudo docker ps -a --filter name=my-frontend >&2 || true
+              sudo docker inspect --format 'frontend status={{.State.Status}} exit={{.State.ExitCode}} error={{.State.Error}}' my-frontend >&2 || true
+              sudo docker logs --tail 120 my-frontend >&2 || true
+              echo "New frontend container failed local port-8081 health." >&2
+              exit 1
+            fi
+          fi
+
           sudo docker image prune -f
           if [ "$WEB_CHANGED" = "true" ] || [ "$SCHEMA_MODE" = "full" ]; then
             FRONTEND_READY=false
             for attempt in $(seq 1 10); do
-              if curl -fsSI http://127.0.0.1:8081 >/dev/null && \
-                curl -fsSI https://sunworld.site >/dev/null && \
-                curl -fsSI https://www.sunworld.site >/dev/null; then
+              if [ "$(sudo docker inspect --format '{{.Image}}' my-frontend)" = "$EXPECTED_BLOG_IMAGE_ID" ] && \
+                verify_blog_origin http://127.0.0.1:8081 "$EXPECTED_BLOG_MANIFEST" "$WEB_CHANGED" && \
+                verify_blog_origin https://blog.sunworld.site "$EXPECTED_BLOG_MANIFEST" "$WEB_CHANGED"; then
                 FRONTEND_READY=true
                 break
               fi
               sleep 2
             done
             if [ "$FRONTEND_READY" != "true" ]; then
-              curl -fsSI http://127.0.0.1:8081
-              curl -fsSI https://sunworld.site
-              curl -fsSI https://www.sunworld.site
+              echo "Blog homepage or build manifest differs from the expected frontend release." >&2
               exit 1
+            fi
+            trap - EXIT HUP INT TERM
+            if [ "$SCHEMA_MODE" = "full" ] && [ -n "$PREVIOUS_API_CONTAINER_ID" ]; then
+              exec 8>&-
+              sudo docker rm sun-world-api-identity-backup >/dev/null || echo "Stopped API backup requires manual cleanup." >&2
             fi
             if [ "$IDENTITY_FRONTEND_ROLLBACK_ACTIVE" = "true" ]; then
               IDENTITY_FRONTEND_ROLLBACK_ACTIVE=false
-              trap - EXIT HUP INT TERM
               if ! sudo docker rm my-frontend-identity-backup >/dev/null; then
                 echo "New frontend is healthy, but the stopped rollback container requires manual cleanup." >&2
               fi

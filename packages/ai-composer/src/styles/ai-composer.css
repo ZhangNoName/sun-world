@@ -90,27 +90,21 @@
   border: 1px solid var(--composer-border);
   border-radius: var(--radius-md, 8px);
   display: flex;
-  flex: 0 0 auto;
-  gap: 8px;
+  flex: 0 0 clamp(144px, 50% - 4px, 176px);
+  font-size: 13px;
+  gap: 6px;
+  min-height: 50px;
   overflow: hidden;
+  padding: 6px 34px 6px 8px;
   position: relative;
-  width: 176px;
-}
-
-.sw-ai-composer__attachment--file {
-  padding: 7px 34px 7px 9px;
-}
-
-.sw-ai-composer__attachment--image {
-  height: 72px;
-  padding: 0;
-  width: 112px;
 }
 
 .sw-ai-composer__attachment-image {
-  height: 100%;
+  border-radius: 4px;
+  flex: none;
+  height: 36px;
   object-fit: cover;
-  width: 100%;
+  width: 36px;
 }
 
 .sw-ai-composer__attachment-copy {
@@ -125,10 +119,12 @@
 }
 
 .sw-ai-composer__attachments button {
+  background: var(--composer-surface);
+  color: var(--composer-text);
   height: 26px;
   position: absolute;
   right: 5px;
-  top: 5px;
+  top: calc(50% - 13px);
   width: 26px;
 }
 
@@ -279,6 +275,11 @@
   padding: 6px 9px;
 }
 
+.sw-ai-composer__notice,
+.sw-ai-composer__duplicate-notice {
+  overflow-wrap: anywhere;
+}
+
 .sw-ai-composer__notice--neutral,
 .sw-ai-composer__notice--warning,
 .sw-ai-composer__notice--error {
@@ -286,7 +287,11 @@
 }
 
 .sw-ai-composer__notice--warning {
-  color: #92400e;
+  color: color-mix(
+    in srgb,
+    var(--color-warning, #92400e) 55%,
+    var(--composer-strong)
+  );
 }
 
 .sw-ai-composer__notice--error {

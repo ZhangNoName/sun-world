@@ -85,8 +85,6 @@ run('Frontend SPA fallback check', 'node', [
   'scripts/check-web-spa-fallback.mjs',
 ])
 
-run('Homepage ICP card check', 'node', ['scripts/check-icp-home-card.mjs'])
-
 run('Homepage footer layout check', 'node', [
   'scripts/check-home-footer-layout.mjs',
 ])
@@ -155,6 +153,8 @@ run('Frontend build check', 'corepack', ['pnpm', '-C', 'apps/web', 'build'], {
     NODE_OPTIONS: '--max-old-space-size=4096',
   },
 })
+
+run('Homepage ICP card check', 'node', ['scripts/check-icp-home-card.mjs'])
 
 run('Frontend build manifest generation', 'node', [
   'scripts/generate-web-build-manifest.mjs',

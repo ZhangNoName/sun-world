@@ -5,8 +5,12 @@
  * Never expose API keys, tokens, or private URLs here.
  */
 
+import publicSite from './public-site.json'
+
 const configuredApiBaseUrl = (import.meta.env.VITE_BASE_URL ?? '').trim()
-const DEFAULT_API_BASE_URL = import.meta.env.DEV ? '/api' : 'https://api.sunworld.site'
+const DEFAULT_API_BASE_URL = import.meta.env.DEV
+  ? '/api'
+  : 'https://api.sunworld.site'
 
 /** Base URL for the backend API (from Vite env or safe runtime defaults). */
 export const API_BASE_URL: string = configuredApiBaseUrl || DEFAULT_API_BASE_URL
@@ -21,7 +25,7 @@ export const IS_PRODUCTION: boolean = import.meta.env.PROD
 export const IS_DEVELOPMENT: boolean = import.meta.env.DEV
 
 /** Canonical public site URL. */
-export const SITE_URL = 'https://sunworld.site'
+export const SITE_URL = publicSite.origin
 
 /**
  * Optional endpoint for frontend telemetry events.

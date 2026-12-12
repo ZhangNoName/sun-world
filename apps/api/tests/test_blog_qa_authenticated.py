@@ -130,6 +130,35 @@ class AuthenticatedBlogQaTests(unittest.TestCase):
         self.app.auth.revoked.add(self.token)
         self.assertEqual(self.client.get(f"/ai/v1/blog-qa/runs/{run_id}").status_code, 401)
 
+    def test_auth_storage_outage_returns_503_and_capabilities_reason(self):
+        run_id, _ = self.latest_run(self.run_question())
+        with patch.object(self.app.auth, 'get_session_token_snapshot', side_effect=ConnectionError('offline')):
+            for response in (self.run_question(), self.client.get(f"/ai/v1/blog-qa/runs/{run_id}"),
+                             self.client.post(f"/ai/v1/blog-qa/runs/{run_id}/cancel", headers=self.headers)):
+                self.assertEqual((response.status_code, response.json()['detail']), (503, 'site_dependencies_not_ready'))
+            capability = self.client.get("/ai/v1/blog-qa/capabilities").json()['data']
+            self.assertFalse(capability['enabled'])
+            self.assertEqual(capability['reason'], 'site_dependencies_not_ready')
+            self.client.cookies.clear()
+            self.assertEqual(self.run_question().status_code, 401)
+
+    def test_bound_auth_storage_outage_does_not_report_sse_session_revocation(self):
+        self.client.get("/ai/v1/blog-qa/capabilities")
+        runtime = self.app.state.blog_qa_runtime
+
+        async def running(_row, _payload):
+            self.app.auth.get_session_token_snapshot = unavailable
+            await asyncio.Event().wait()
+
+        def unavailable(**_kwargs):
+            raise ConnectionError('offline')
+
+        runtime.runner = running
+        run_id, state = self.latest_run(self.run_question())
+        self.assertEqual(state['error_code'], 'site_dependencies_not_ready')
+        self.assertEqual(runtime.store.get(run_id)['error_code'], 'site_dependencies_not_ready')
+        self.assertNotIn('answer', state)
+
     def test_cross_user_and_other_session_family_cannot_restore_or_cancel(self):
         run_id, _ = self.latest_run(self.run_question())
         for token in (self.app.auth.token(2), self.app.auth.token(1, "other-family")):

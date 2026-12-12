@@ -30,6 +30,83 @@ const messages = [
 describe('AiWorkspace', () => {
   afterEach(() => vi.unstubAllGlobals())
 
+  it('does not render unchanged history blocks again for each draft keystroke', async () => {
+    const user = userEvent.setup()
+    const renderBlock = vi.fn(() => <span>已有内容</span>)
+    render(
+      <AiWorkspace
+        conversations={[]}
+        messages={[
+          {
+            ...messages[1],
+            blocks: [{ type: 'custom', name: 'history', payload: null }],
+          },
+        ]}
+        renderers={{ history: renderBlock }}
+        runState={{ status: 'idle' }}
+        onNewConversation={vi.fn()}
+        onSelectConversation={vi.fn()}
+        onSend={vi.fn()}
+        onStop={vi.fn()}
+        onEditMessage={vi.fn()}
+        onRegenerate={vi.fn()}
+        onFeedback={vi.fn()}
+      />
+    )
+    expect(screen.getByText('已有内容')).toBeVisible()
+    renderBlock.mockClear()
+    await user.type(
+      screen.getByRole('textbox', { name: '询问 Sun World AI' }),
+      'draft'
+    )
+    expect(renderBlock).not.toHaveBeenCalled()
+  })
+
+  it('keeps an explicit public model choice when a default personal profile loads late', async () => {
+    const user = userEvent.setup()
+    const props = {
+      conversations: [],
+      messages,
+      runState: { status: 'idle' as const },
+      providers: [
+        { id: 'default', name: 'Default', isDefault: true },
+        { id: 'chosen', name: 'Chosen' },
+      ],
+      onNewConversation: vi.fn(),
+      onSelectConversation: vi.fn(),
+      onSend: vi.fn(),
+      onStop: vi.fn(),
+      onEditMessage: vi.fn(),
+      onRegenerate: vi.fn(),
+      onFeedback: vi.fn(),
+    }
+    const { rerender } = render(<AiWorkspace {...props} />)
+    await user.click(screen.getByRole('combobox', { name: /当前 Default/ }))
+    await user.click(await screen.findByRole('option', { name: /Chosen/ }))
+    rerender(
+      <AiWorkspace
+        {...props}
+        providerProfiles={[
+          {
+            id: 'saved',
+            name: 'Saved',
+            provider: 'deepseek',
+            baseUrl: 'https://example.test',
+            model: 'saved-model',
+            isDefault: true,
+            hasApiKey: true,
+          },
+        ]}
+      />
+    )
+    expect(screen.getByRole('combobox', { name: /当前 Chosen/ })).toBeVisible()
+    await user.click(screen.getByRole('button', { name: '重新生成' }))
+    expect(props.onRegenerate).toHaveBeenCalledWith(
+      'assistant-1',
+      'model:chosen'
+    )
+  })
+
   it('exposes GPT-style message actions and inline editing', async () => {
     const user = userEvent.setup()
     const onEditMessage = vi.fn()
@@ -45,6 +122,7 @@ describe('AiWorkspace', () => {
         activeConversationId="conv-1"
         messages={messages}
         runState={{ status: 'idle' }}
+        providers={[{ id: 'public', name: 'Public' }]}
         onNewConversation={vi.fn()}
         onSelectConversation={vi.fn()}
         onSend={vi.fn()}
@@ -66,10 +144,14 @@ describe('AiWorkspace', () => {
     await user.clear(editor)
     await user.type(editor, 'Edited question')
     await user.click(screen.getByRole('button', { name: '保存编辑' }))
-    expect(onEditMessage).toHaveBeenCalledWith('user-1', 'Edited question')
+    expect(onEditMessage).toHaveBeenCalledWith(
+      'user-1',
+      'Edited question',
+      'model:public'
+    )
 
     await user.click(screen.getByRole('button', { name: '重新生成' }))
-    expect(onRegenerate).toHaveBeenCalledWith('assistant-1')
+    expect(onRegenerate).toHaveBeenCalledWith('assistant-1', 'model:public')
     await user.click(screen.getByRole('button', { name: '赞' }))
     expect(onFeedback).toHaveBeenCalledWith('assistant-1', 'like')
   })
@@ -402,6 +484,10 @@ describe('AiWorkspace', () => {
 
     const sidebar = view.container.querySelector('.sun-chat-shell__sidebar')
     expect(sidebar).toHaveAttribute('aria-hidden', 'false')
+    expect(screen.getByRole('link', { name: '项目' })).toHaveAttribute(
+      'href',
+      '/canvas?view=projects'
+    )
     await user.click(screen.getByRole('button', { name: '收起对话列表' }))
     expect(sidebar).toHaveAttribute('aria-hidden', 'true')
 
@@ -499,8 +585,17 @@ describe('AiWorkspace', () => {
     const open = await screen.findByRole('button', { name: '打开对话列表' })
     await user.click(open)
     expect(screen.getByRole('button', { name: '收起对话列表' })).toHaveFocus()
-    await user.keyboard('{Escape}')
-    expect(screen.getByRole('button', { name: '打开对话列表' })).toHaveFocus()
+    // Base UI leaves closed menus in the portal during the exit animation.
+    const exiting = document.createElement('div')
+    exiting.setAttribute('role', 'menu')
+    exiting.setAttribute('data-closed', '')
+    document.body.append(exiting)
+    try {
+      await user.keyboard('{Escape}')
+      expect(screen.getByRole('button', { name: '打开对话列表' })).toHaveFocus()
+    } finally {
+      exiting.remove()
+    }
   })
 
   it('controls and clears the composer after sending', async () => {

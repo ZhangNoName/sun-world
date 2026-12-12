@@ -76,13 +76,13 @@ export class SelectionModel {
   }
 
   private filterSelectable(ids: Iterable<string>): string[] {
-    const result: string[] = []
+    const result = new Set<string>()
     for (const id of ids) {
       const node = this.source.getSelectableNode(id)
-      if (!node || !node.visible || node.locked || result.includes(id)) continue
-      result.push(id)
+      if (!node || !node.visible || node.locked) continue
+      result.add(id)
     }
-    return result
+    return [...result]
   }
 
   private commit(next: string[]): void {

@@ -36,6 +36,7 @@ export const blogModule: AppModule = {
       meta: {
         module: 'blog',
         title: '博客详情 - Sun World',
+        pageManagesHead: true,
         className: 'blog-page-wrapper',
       },
     },
@@ -45,6 +46,7 @@ export const blogModule: AppModule = {
       meta: {
         module: 'blog',
         title: '博客详情 - Sun World',
+        pageManagesHead: true,
         className: 'blog-page-wrapper',
       },
     },

@@ -1,4 +1,4 @@
-import ViewportState from "../viewport/viewport"
+import ViewportState from '../viewport/viewport'
 import { DEFAULT_CONFIG, getStepByZoom, RuleConfig } from './rule.config'
 
 /**
@@ -90,11 +90,11 @@ export class Rule {
 
     // 计算世界坐标起点
     const start = Math.floor(-x / scale / step) * step
-    const end = start + width / scale + step
     // 绘制刻度线
     ctx.beginPath()
     const tickHeight = this.config.majorTickHeight
-    for (let v = start; v <= end; v += step) {
+    for (let i = 0; i <= 1 + width / (scale * step); ++i) {
+      const v = start + i * step
       const sx = v * scale + x // 世界 -> 屏幕
       if (sx < 0 || sx > width) continue
       ctx.moveTo(sx, height)
@@ -126,7 +126,6 @@ export class Rule {
 
     const step = getStepByZoom(scale)
     const start = Math.floor(-y / scale / step) * step
-    const end = start + height / scale + step
     const tickHeight = this.config.majorTickHeight
 
     // 3. 开始绘制刻度线
@@ -134,7 +133,8 @@ export class Rule {
     ctx.lineWidth = 1
     ctx.beginPath()
 
-    for (let v = start; v <= end; v += step) {
+    for (let i = 0; i <= 1 + height / (scale * step); ++i) {
+      const v = start + i * step
       // 关键：像素对齐，防止模糊
       const sy = Math.round(v * scale + y) - 0.5
 

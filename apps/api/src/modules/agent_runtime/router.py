@@ -12,7 +12,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.routing import APIRoute
 from starlette.concurrency import run_in_threadpool
 
-from src.core.auth import AuthorizationDenied
+from src.core.auth import AuthorizationDenied, AuthorizationUnavailable
 from src.core.auth.session import SessionAuthenticator
 from src.core.csrf import canonical_origin
 from src.core.response import ApiResponse, fail, ok
@@ -144,9 +144,11 @@ def create_blog_qa_router(application, *, registry=None, runner=None, database_p
             raise HTTPException(503, "site_dependencies_not_ready")
         try:
             principal = SessionAuthenticator(application.auth).authenticate(token)
+        except AuthorizationUnavailable:
+            raise HTTPException(503, "site_dependencies_not_ready") from None
         except AuthorizationDenied:
             raise HTTPException(401, "active_session_required") from None
-        return check_subject(principal)
+        return principal
 
     def check_subject(principal):
         if principal.user_id not in allowed_users():
@@ -163,6 +165,8 @@ def create_blog_qa_router(application, *, registry=None, runner=None, database_p
             raise HTTPException(401, "active_session_required")
         try:
             subject, current = SessionAuthenticator(application.auth).revalidate_bound_session(token, reference)
+        except AuthorizationUnavailable:
+            raise HTTPException(503, "site_dependencies_not_ready") from None
         except AuthorizationDenied:
             raise HTTPException(401, "active_session_required") from None
         check_subject(subject)
@@ -173,7 +177,7 @@ def create_blog_qa_router(application, *, registry=None, runner=None, database_p
         if not enabled():
             raise HTTPException(403, "site_blog_qa_disabled")
         token = request.cookies.get("access_token")
-        subject = await run_in_threadpool(verify_token, token)
+        subject = check_subject(await run_in_threadpool(verify_token, token))
         return credentials.put(subject, token, existing_only=not retain, pin=retain), subject
 
     async def service():
@@ -230,14 +234,11 @@ def create_blog_qa_router(application, *, registry=None, runner=None, database_p
     async def capabilities(request: Request):
         authenticated = False
         token = request.cookies.get("access_token")
-        if enabled() and token and getattr(application, "auth", None) is not None:
-            try:
-                await run_in_threadpool(SessionAuthenticator(application.auth).authenticate, token)
-                authenticated = True
-            except AuthorizationDenied:
-                pass
         try:
-            await principal(request, retain=False)
+            subject = await run_in_threadpool(verify_token, token)
+            authenticated = True
+            check_subject(subject)
+            credentials.put(subject, token, existing_only=True)
             current = await service()
             available = current.available
             reason = None if available else "本地沙盒或模型未就绪"
@@ -288,11 +289,12 @@ def create_blog_qa_router(application, *, registry=None, runner=None, database_p
                 yield encode_sse_event(AiStreamEvent(event_id=f"{run_id}:1",
                     type="message.completed" if state["status"] == "completed" else "run.failed",
                     conversation_id=run_id, message_id=run_id, sequence=1, data=state))
-            except HTTPException:
+            except HTTPException as error:
+                code = "site_dependencies_not_ready" if error.status_code == 503 else "session_revoked"
                 yield encode_sse_event(AiStreamEvent(event_id=f"{run_id}:1", type="run.failed",
                     conversation_id=run_id, message_id=run_id, sequence=1,
                     data={"id": run_id, "status": "cancelled", "question": "", "sources": [],
-                          "error_code": "session_revoked"}))
+                          "error_code": code}))
             finally:
                 async def cleanup():
                     try:

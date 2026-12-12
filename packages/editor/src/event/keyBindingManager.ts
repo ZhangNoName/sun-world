@@ -22,6 +22,7 @@ import { SWEditor } from '../editor'
  * 7. 维护输入状态（键盘修饰键+鼠标按键状态）
  */
 export class InputBindingManager {
+  private pendingSave?: () => void
   private bindings: Map<string, InputBinding[]> = new Map<
     string,
     InputBinding[]
@@ -89,7 +90,7 @@ export class InputBindingManager {
    * @param event 输入事件
    * @returns 是否匹配并处理了绑定
    */
-  handleInputEvent(event: Event): boolean {
+  handleInputEvent(event: Event, duringGesture = false): boolean {
     if (!this.enabled) return false
 
     // 先更新输入状态，再检查绑定（确保状态是最新的）
@@ -100,14 +101,14 @@ export class InputBindingManager {
 
     // 执行action回调或处理器
     let result = true
-    if (binding.action) {
-      binding.action(event, binding)
-    } else {
-      const handler = this.handlers.get(binding.id)
-      if (handler) {
-        result = handler(binding, event) !== false
-      }
+    const dispatch = () => {
+      if (binding.action) binding.action(event, binding)
+      else result = this.handlers.get(binding.id)?.(binding, event) !== false
     }
+    // Drag/resize tools mutate preview values before committing one command.
+    // Consume the shortcut now, but never persist a half-completed gesture.
+    if (duringGesture && binding.id === 'save') this.pendingSave = dispatch
+    else dispatch()
 
     // 处理默认行为和冒泡
     if (binding.preventDefault) {
@@ -118,6 +119,12 @@ export class InputBindingManager {
     }
 
     return result
+  }
+
+  finishGesture() {
+    const save = this.pendingSave
+    this.pendingSave = undefined
+    save?.()
   }
 
   /**
@@ -398,6 +405,7 @@ export class InputBindingManager {
    * 销毁管理器
    */
   destroy(): void {
+    this.pendingSave = undefined
     this.handlers.clear()
     this.bindings.clear()
   }

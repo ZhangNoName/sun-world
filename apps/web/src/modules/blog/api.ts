@@ -4,35 +4,94 @@ import type {
   BlogCategoryList,
   BlogCreateContract,
   BlogDetail,
+  BlogHistoryItem,
+  BlogHistoryDetail,
   BlogListResponse,
   BlogListQuery,
   BlogStats,
   BlogTagList,
   CreateBlogPayload,
   CreateBlogResponse,
+  DraftSummary,
+  DraftReceipt,
+  DraftDetail,
+  DraftSave,
 } from './types'
 
-/**
- * Fetch a paginated blog list from the API.
- *
- * Delegates to the legacy `getBlogByPage` service for now and
- * casts the response to the typed `BlogListResponse`.
- */
-export async function fetchBlogPage(
-  page: number,
-  pageSize: number,
-  options: BlogListQuery = {}
-): Promise<BlogListResponse> {
+function pageQuery(page: number, pageSize: number, options: BlogListQuery) {
   const keyword = options.keyword?.trim()
-  const query = {
+  return {
     page,
     pageSize,
     ...(keyword ? { keyword } : {}),
+    ...(options.categoryId ? { categoryId: options.categoryId } : {}),
+    ...(options.tagId ? { tagId: options.tagId } : {}),
     ...(options.sortBy ? { sortBy: options.sortBy } : {}),
     ...(options.sortOrder ? { sortOrder: options.sortOrder } : {}),
   }
+}
 
-  return apiGet(API_ROUTES.blog.list, { query })
+export async function fetchBlogPage(
+  page: number,
+  pageSize: number,
+  options: BlogListQuery = {},
+  signal?: AbortSignal
+): Promise<BlogListResponse> {
+  return apiGet(API_ROUTES.blog.list, {
+    query: pageQuery(page, pageSize, options),
+    config: { signal },
+  })
+}
+
+export async function fetchArchivedBlogs(
+  page: number,
+  pageSize: number,
+  options: BlogListQuery = {},
+  signal?: AbortSignal
+): Promise<BlogListResponse> {
+  return apiGet(API_ROUTES.blog.archived, {
+    query: {
+      ...pageQuery(page, pageSize, options),
+      sortBy: options.sortBy ?? 'archived_at',
+    },
+    config: { signal },
+  })
+}
+
+export function setBlogArchived(
+  id: number,
+  archived: boolean,
+  expectedRevision: number
+) {
+  return apiPut(
+    API_ROUTES.blog.archive,
+    { archived, expected_revision: expectedRevision },
+    {
+      path: { blog_id: id },
+      config: { suppressErrorToast: true },
+    }
+  )
+}
+
+export function fetchScheduling(): Promise<boolean> {
+  return apiGet(API_ROUTES.blog.scheduling, {
+    config: { suppressErrorToast: true },
+  })
+}
+
+export function scheduleDraft(
+  draftId: string,
+  expectedRevision: number,
+  scheduledAt: string | null
+): Promise<DraftDetail> {
+  return apiPut(
+    API_ROUTES.blog.schedule,
+    { expected_revision: expectedRevision, scheduled_at: scheduledAt },
+    {
+      path: { draft_id: draftId },
+      config: { suppressErrorToast: true },
+    }
+  )
 }
 
 export async function fetchBlogById(id: string): Promise<BlogDetail> {
@@ -67,8 +126,15 @@ export async function createBlog(
   return apiPost(API_ROUTES.blog.create, payload)
 }
 
-export function deleteBlog(id: string | number): Promise<unknown> {
-  return apiDelete(API_ROUTES.blog.delete, { path: { blog_id: String(id) } })
+export function deleteBlog(
+  id: string | number,
+  expectedRevision: number
+): Promise<unknown> {
+  return apiDelete(API_ROUTES.blog.delete, {
+    path: { blog_id: Number(id) },
+    query: { expected_revision: expectedRevision },
+    config: { suppressErrorToast: true },
+  })
 }
 
 export function updateBlog(
@@ -104,4 +170,64 @@ function normalizeTagInput(
   }
 
   return item
+}
+
+export function fetchPendingDrafts(offset = 0): Promise<DraftSummary[]> {
+  return apiGet(API_ROUTES.blog.drafts, { query: { offset, limit: 30 } })
+}
+
+export function fetchDraft(draftId: string): Promise<DraftDetail> {
+  return apiGet(API_ROUTES.blog.draft, {
+    path: { draft_id: draftId },
+    config: { suppressErrorToast: true },
+  })
+}
+
+export function saveDraft(
+  draftId: string,
+  payload: DraftSave
+): Promise<DraftDetail> {
+  return apiPut(API_ROUTES.blog.draft, payload, {
+    path: { draft_id: draftId },
+    config: { suppressErrorToast: true },
+  })
+}
+
+export function publishDraft(
+  draftId: string,
+  expectedRevision: number
+): Promise<DraftReceipt> {
+  return apiPost(
+    API_ROUTES.blog.publish,
+    { expected_revision: expectedRevision },
+    { path: { draft_id: draftId }, config: { suppressErrorToast: true } }
+  )
+}
+
+export function recordBlogView(blogId: number) {
+  return apiPost(API_ROUTES.blog.views, undefined, {
+    path: { blog_id: blogId },
+    config: { suppressErrorToast: true },
+  })
+}
+
+export function fetchBlogHistory(
+  blogId: number,
+  before?: number
+): Promise<BlogHistoryItem[]> {
+  return apiGet(API_ROUTES.blog.history, {
+    path: { blog_id: blogId },
+    query: { before, limit: 20 },
+    config: { suppressErrorToast: true },
+  })
+}
+
+export function fetchBlogRevision(
+  blogId: number,
+  revision: number
+): Promise<BlogHistoryDetail> {
+  return apiGet(API_ROUTES.blog.revision, {
+    path: { blog_id: blogId, revision },
+    config: { suppressErrorToast: true },
+  })
 }

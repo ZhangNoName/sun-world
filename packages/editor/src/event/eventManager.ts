@@ -47,7 +47,10 @@ export class EventManager {
       return
     }
 
-    const bindingHandled = this.inputBindingManager.handleInputEvent(event)
+    const bindingHandled = this.inputBindingManager.handleInputEvent(
+      event,
+      this.inputController.state.primaryPointer
+    )
     const activeTool = this.editor.getToolManager()?.getActiveTool()
     if (bindingHandled) return
 
@@ -61,6 +64,7 @@ export class EventManager {
       case 'pointerup':
       case 'pointercancel':
         activeTool?.onMouseUp?.(event as PointerEvent)
+        this.inputBindingManager.finishGesture()
         break
       case 'wheel':
         activeTool?.onWheel?.(event as WheelEvent)
@@ -184,17 +188,11 @@ export class EventManager {
       description: '删除',
       action: () => this.editor.deleteSelectedElement(),
     })
-    manager.addBinding({
-      id: 'save',
-      inputs: {
-        common: {
-          input: { keyCode: 's', ctrlKey: true },
-          eventType: 'keydown',
-        },
-      },
-      preventDefault: true,
-      description: '保存',
-      action: () => this.editor.save(),
+    // Keep the platform bindings and let a host supply its own save UI.
+    manager.registerHandler('save', () => {
+      void this.editor.save().catch(() => {
+        console.warn('画布保存失败，请检查本地存储空间。')
+      })
     })
   }
 }

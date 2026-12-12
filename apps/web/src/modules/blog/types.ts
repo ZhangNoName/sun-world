@@ -42,7 +42,13 @@ export type BlogListResponse =
 export type BlogSortBy = 'updated_at' | 'created_at' | 'view_num'
 export type BlogSortOrder = 'asc' | 'desc'
 
-export interface BlogListQuery {
+export interface BlogFilters {
+  /** Omit a filter to keep it, or send null to clear it. */
+  categoryId?: number | null
+  tagId?: number | null
+}
+
+export interface BlogListQuery extends BlogFilters {
   keyword?: string
   sortBy?: BlogSortBy
   sortOrder?: BlogSortOrder
@@ -113,7 +119,8 @@ export type CreateBlogResponse =
 export type BlogListItem = BlogCardProps
 
 /** Result shape returned by useBlogList. */
-export interface BlogListViewModel {
+export interface BlogListViewModel extends BlogFilters {
+  failedPage: number | null
   /** Mapped items for rendering. */
   items: BlogListItem[]
   /** Whether data is being loaded. */
@@ -135,3 +142,11 @@ export interface BlogListViewModel {
   /** Update search/sort controls and reload from the first page. */
   updateQuery: (query: BlogListQuery) => Promise<void>
 }
+
+export type DraftDocument = components['schemas']['DraftDocument']
+export type DraftSummary = components['schemas']['DraftSummary']
+export type DraftReceipt = components['schemas']['DraftReceipt']
+export type DraftDetail = components['schemas']['DraftDetail']
+export type DraftSave = ApiRequestBody<'/blogs/drafts/{draft_id}', 'put'>
+export type BlogHistoryItem = components['schemas']['BlogHistoryItem']
+export type BlogHistoryDetail = components['schemas']['BlogHistoryDetail']

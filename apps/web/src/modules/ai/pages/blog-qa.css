@@ -15,11 +15,6 @@
   max-width: 760px;
   margin: 48px auto;
 }
-.blog-qa-kicker {
-  font-size: 12px;
-  letter-spacing: 0.16em;
-  color: var(--muted-foreground);
-}
 .blog-qa-main h1 {
   font-size: clamp(30px, 5vw, 42px);
   margin: 12px 0;
@@ -44,17 +39,16 @@
   display: grid;
   gap: 12px;
 }
-.blog-qa-actions,
+.blog-qa-actions {
+  display: flex;
+  justify-content: flex-end;
+}
 .blog-qa-result-heading,
 .blog-qa-account {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-}
-.blog-qa-actions span {
-  font-size: 12px;
-  color: var(--muted-foreground);
 }
 .blog-qa-examples {
   display: flex;
@@ -114,8 +108,5 @@
   }
   .blog-qa-answer {
     padding: 16px;
-  }
-  .blog-qa-actions {
-    align-items: flex-end;
   }
 }

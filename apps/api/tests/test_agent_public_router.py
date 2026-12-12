@@ -2,14 +2,17 @@
 import sys
 import json
 import unittest
+from contextlib import nullcontext
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
 
 import httpx
 from fastapi import FastAPI
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from src.module_composition import create_blog_qa_application
 from src.modules.agent_runtime.application import RequestExists
 from src.modules.agent_runtime.ledger import LedgerError
 from src.modules.agent_runtime.public_router import create_public_run_router
@@ -92,6 +95,30 @@ class PublicRouterTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(response.headers['retry-after'], '12')
             if isinstance(error, RequestExists):
                 self.assertEqual(response.json()['data'], {'run_id': self.service.run_id})
+
+    async def test_formal_auth_storage_failure_is_503_and_invalid_session_is_401(self):
+        database, redis, auth = Mock(), Mock(), Mock()
+        database.unit_of_work.side_effect = lambda **_: nullcontext(SimpleNamespace(isolation_level='READ COMMITTED'))
+        redis.connection_pool.connection_kwargs = dict(socket_timeout=1, socket_connect_timeout=1)
+        service = create_blog_qa_application(database, Mock(), auth_manager=auth, redis_client=redis,
+            worker=AsyncMock(), model_proxy=AsyncMock(), worker_credential='s'*43, bundle_hash='a'*64,
+            model_id='fixed', site_origin='https://site.test', user_ids=[7], enabled=lambda: True)
+        self.addAsyncCleanup(service.close)
+        app = FastAPI()
+        app.include_router(create_public_run_router(service, allowed_origins={'https://site.test'}))
+        base = '/ai/v1/blog-qa'
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='https://site.test') as client:
+            for failure, status, code in [(OSError('storage offline'), 503, 'AGENT_RUNTIME_UNAVAILABLE'),
+                                          (None, 401, 'AGENT_ACTIVE_SESSION_REQUIRED')]:
+                auth.get_user_from_token.side_effect = failure
+                auth.get_user_from_token.return_value = None
+                for method, path, body in [('POST', self.path, self.body), ('GET', base+'/runs/'+self.service.run_id, None),
+                                           ('DELETE', base+'/runs/'+self.service.run_id, None)]:
+                    response = await client.request(method, path, headers=self.headers, json=body)
+                    self.assertEqual((response.status_code, response.json()['code']), (status, code))
+                capability = await client.get(base+'/capabilities', headers=self.headers)
+                self.assertEqual(capability.json()['data']['reason'], code)
+        service.worker.start.assert_not_awaited()
 
     async def test_history_delete_requires_origin_and_empty_body(self):
         path = '/ai/v1/blog-qa/runs/' + self.service.run_id

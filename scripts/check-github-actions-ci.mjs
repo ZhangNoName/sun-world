@@ -91,6 +91,7 @@ if (workflow) {
     'pnpm -F @sun-world/ai-composer run build',
     'pnpm check:web',
     'pnpm check:api',
+    'pnpm test:editor',
     'pnpm test:ui',
     'pnpm test:contracts',
   ]

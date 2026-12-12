@@ -58,6 +58,7 @@ export interface ManageTableProps<T> {
   onRetry?: () => void
   onPageChange: (page: number) => void
   onPageSizeChange?: (pageSize: number) => void
+  selectable?: boolean
   onSelectionChange?: (rows: T[]) => void
   toolbarLeft?: ReactNode
   toolbarRight?: ReactNode
@@ -79,6 +80,7 @@ function ManageTableInner<T>(
     onRetry,
     onPageChange,
     onPageSizeChange,
+    selectable = true,
     onSelectionChange,
     toolbarLeft,
     toolbarRight,
@@ -117,19 +119,21 @@ function ManageTableInner<T>(
     [pageSize, pageSizeOptions]
   )
   const selectedRows = useMemo(
-    () => rows.filter((row) => selectedKeys.has(rowKey(row))),
-    [rowKey, rows, selectedKeys]
+    () =>
+      selectable ? rows.filter((row) => selectedKeys.has(rowKey(row))) : [],
+    [rowKey, rows, selectable, selectedKeys]
   )
   const selectedRowsRef = useRef<T[]>([])
   selectedRowsRef.current = selectedRows
 
   useEffect(() => {
-    if (previousPage.current !== page) {
-      previousPage.current = page
+    const changedPage = previousPage.current !== page
+    previousPage.current = page
+    if (selectable ? changedPage : selectedKeys.size > 0) {
       setSelectedKeys(new Set())
       onSelectionChange?.([])
     }
-  }, [onSelectionChange, page])
+  }, [onSelectionChange, page, selectable, selectedKeys.size])
 
   useEffect(() => {
     let active = true
@@ -262,19 +266,21 @@ function ManageTableInner<T>(
             <Table className="manage-table">
               <TableHeader data-sticky-header="true">
                 <TableRow>
-                  <TableHead
-                    scope="col"
-                    className="manage-table__head manage-table__selection"
-                  >
-                    <Checkbox
-                      aria-label={copy.table.selectAll}
-                      checked={
-                        rows.length > 0 &&
-                        rows.every((row) => selectedKeys.has(rowKey(row)))
-                      }
-                      onCheckedChange={toggleAll}
-                    />
-                  </TableHead>
+                  {selectable && (
+                    <TableHead
+                      scope="col"
+                      className="manage-table__head manage-table__selection"
+                    >
+                      <Checkbox
+                        aria-label={copy.table.selectAll}
+                        checked={
+                          rows.length > 0 &&
+                          rows.every((row) => selectedKeys.has(rowKey(row)))
+                        }
+                        onCheckedChange={toggleAll}
+                      />
+                    </TableHead>
+                  )}
                   {columns.map((column) => (
                     <TableHead
                       key={column.key}
@@ -290,15 +296,19 @@ function ManageTableInner<T>(
               <TableBody>
                 {rows.map((row, rowIndex) => (
                   <TableRow key={rowKey(row)}>
-                    <TableCell className="manage-table__selection">
-                      <Checkbox
-                        aria-label={copy.table.selectRow(
-                          String(columns[0] ? row[columns[0].key] : rowKey(row))
-                        )}
-                        checked={selectedKeys.has(rowKey(row))}
-                        onCheckedChange={() => toggleRow(row)}
-                      />
-                    </TableCell>
+                    {selectable && (
+                      <TableCell className="manage-table__selection">
+                        <Checkbox
+                          aria-label={copy.table.selectRow(
+                            String(
+                              columns[0] ? row[columns[0].key] : rowKey(row)
+                            )
+                          )}
+                          checked={selectedKeys.has(rowKey(row))}
+                          onCheckedChange={() => toggleRow(row)}
+                        />
+                      </TableCell>
+                    )}
                     {columns.map((column) => (
                       <TableCell key={column.key}>
                         {renderCell(column, row, rowIndex)}

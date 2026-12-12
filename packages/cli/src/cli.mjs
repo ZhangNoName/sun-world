@@ -1,3 +1,4 @@
+import { isUtf8 } from 'node:buffer'
 import { readFile, stat } from 'node:fs/promises'
 
 import {
@@ -13,6 +14,7 @@ import {
 } from './integrations/adapters.mjs'
 import {
   getIntegrationConnector,
+  getIntegrationManifest,
   listIntegrationConnectors,
 } from './integrations/manifests.mjs'
 import { runTrustedProcess } from './integrations/process-runner.mjs'
@@ -84,7 +86,10 @@ async function runAi(action, argv, io) {
     },
   })
   if (jsonOutput) io.stdout(json({ data: result }))
-  else io.write('\n')
+  else {
+    io.write('\n')
+    if (result.warning) (io.stderr ?? console.error)(result.warning)
+  }
 }
 
 async function runIntegrations(action, argv, io) {
@@ -124,9 +129,11 @@ async function runIntegrations(action, argv, io) {
       command.argumentsList,
       {
         environmentVariables: command.environmentVariables,
+        stdin: command.stdin,
         timeoutMs: numberOption(options['timeout-ms']),
       }
     )
+    command.validateResult?.(outcome.data)
     io.stdout(
       json({
         protocolVersion: '1',
@@ -156,10 +163,12 @@ async function runIntegrations(action, argv, io) {
         ? ['binary', 'input-json', 'input-file', 'timeout-ms']
         : ['binary', 'input-json', 'input-file'],
   })
-  const input = await readInput(options)
+  const { binary } = getIntegrationManifest(adapterId)
+  const { input, source } = await readInput(options, binary.inputMode)
   const command = buildAdapterCommand(adapterId, capabilityId, input, {
     binaryPath: options.binary,
     dryRun: Boolean(options['dry-run']),
+    inputSource: source,
   })
   if (action === 'preview') {
     io.stdout(json({ data: commandPreview(command) }))
@@ -177,6 +186,8 @@ async function runIntegrations(action, argv, io) {
     command.argumentsList,
     {
       environmentVariables: command.environmentVariables,
+      stdin: command.stdin,
+      outputLimit: command.capability.outputLimit,
       timeoutMs: numberOption(options['timeout-ms']),
     }
   )
@@ -223,12 +234,12 @@ function parseOptions(argv, { flags = [], values = [] } = {}) {
   return options
 }
 
-async function readInput(options) {
+async function readInput(options, inputMode) {
   if (options['input-json'] && options['input-file']) {
     throw new Error('Use only one of --input-json or --input-file.')
   }
   const source = options['input-file']
-    ? await readBoundedInputFile(options['input-file'])
+    ? await readBoundedInputFile(options['input-file'], inputMode)
     : options['input-json'] || '{}'
   if (Buffer.byteLength(source, 'utf8') > 2 * 1024 * 1024) {
     throw new Error('Integration input must not exceed 2 MiB.')
@@ -237,13 +248,13 @@ async function readInput(options) {
     const value = JSON.parse(source)
     if (!value || typeof value !== 'object' || Array.isArray(value))
       throw new Error()
-    return value
+    return { input: value, source }
   } catch {
     throw new Error('Integration input must be a JSON object.')
   }
 }
 
-async function readBoundedInputFile(path) {
+async function readBoundedInputFile(path, inputMode) {
   const metadata = await stat(path)
   if (!metadata.isFile()) {
     throw new Error('Integration input file must be a regular file.')
@@ -251,7 +262,11 @@ async function readBoundedInputFile(path) {
   if (metadata.size > 2 * 1024 * 1024) {
     throw new Error('Integration input must not exceed 2 MiB.')
   }
-  return readFile(path, 'utf8')
+  const bytes = await readFile(path)
+  if (inputMode === 'stdin-json' && !isUtf8(bytes)) {
+    throw new Error('Integration input file must contain valid UTF-8.')
+  }
+  return bytes.toString('utf8')
 }
 
 function numberOption(value) {

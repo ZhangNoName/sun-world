@@ -27,4 +27,13 @@ for (const path of [
 ])
   if (read(path).includes('beian.miit.gov.cn'))
     throw new Error(`ICP filing must remain homepage-only: ${path}`)
+for (const path of ['apps/web/dist/index.html', 'apps/web/dist/home.html']) {
+  if (
+    !/<a\b[^>]*href="https:\/\/beian\.miit\.gov\.cn\/"[^>]*>\s*豫ICP备2024081960号\s*<\/a>/.test(
+      read(path)
+    )
+  ) {
+    throw new Error(`Missing linked filing number in ${path}`)
+  }
+}
 console.log('Homepage ICP card check passed.')

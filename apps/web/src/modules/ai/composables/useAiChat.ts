@@ -1,35 +1,45 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { AiContentBlock, AiStreamEvent } from '@sun-world/contracts'
+import type { AiStreamEvent } from '@sun-world/contracts'
 import type {
-  AiProviderDraft,
-  AiRunState,
-  AiUiConversation,
+  AiHistoryControls,
   AiUiMessage,
-  AiUiProvider,
-  AiUiProviderProfile,
+  AiRunState,
 } from '@sun-world/ai-ui'
 import {
   AiComposerSubmitError,
   type AiComposerSubmitPayload,
 } from '@sun-world/ai-composer'
 import { useAuthStore } from '@/store/auth'
-import { buildAiCommandPrompt } from '../composer-commands'
+import {
+  buildAiCommandPrompt,
+  canSubmitWithoutModel,
+  metaphysicsError,
+} from '../composer-commands'
+import { useMetaphysicsAvailability } from './useMetaphysicsAvailability'
+import {
+  acknowledgedTurn,
+  applyAssistantEvent,
+  firstText,
+  localId,
+  isLocalId,
+  runIdentity,
+  stringValue,
+} from './chatMessages'
+import { GUEST_PROVIDER_ID, useAiWorkspaceData } from './useAiWorkspaceData'
+import { useAiFeedback } from './useAiFeedback'
+import { exportConversation } from '../exportConversation'
+import { attachmentMode, encodeFiles, pendingFiles } from '../attachments'
+import { useAiConversations } from './useAiConversations'
 
 import {
   createAiPersona,
   createAiSkill,
   deleteAiPersona,
   deleteAiSkill,
-  fetchAiConversation,
-  fetchAiConversations,
   fetchAiPersonas,
-  fetchAiProviderProfiles,
-  fetchAiProviders,
   fetchAiSkills,
-  saveAiProviderProfile,
   streamAiRun,
   updateAiFeedback,
-  updateAiMessage,
   updateAiPersona,
   updateAiSkill,
   type AiPersona,
@@ -45,41 +55,45 @@ export type AiCapabilityStatus = 'guest' | 'loading' | 'ready' | 'error'
 export type AiPersonaDraft = AiPersonaPayload & { id?: string }
 export type AiSkillDraft = AiSkillPayload & { id?: string }
 
-const GUEST_PROVIDER_ID = 'openai-guest'
-const GUEST_MODEL = 'gpt-6.1-sol'
-const EMPTY_PROVIDERS: AiUiProvider[] = []
 export type AiReasoningEffort = NonNullable<AiRunPayload['reasoning_effort']>
 
-const now = () => new Date().toISOString()
-const localId = (prefix: string) =>
-  `${prefix}-local-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
-
-function newConversation(): AiUiConversation {
-  return { id: localId('chat'), title: '新对话', updatedAt: now() }
-}
-
 export function useAiChat() {
+  const metaphysics = useMetaphysicsAvailability()
   const user = useAuthStore((state) => state.user)
-  const initialConversation = useRef(newConversation()).current
-  const [conversations, setConversations] = useState<AiUiConversation[]>([
-    initialConversation,
-  ])
-  const [activeConversationId, setActiveConversationId] = useState(
-    initialConversation.id
-  )
-  const [messagesByConversation, setMessagesByConversation] = useState<
-    Record<string, AiUiMessage[]>
-  >({ [initialConversation.id]: [] })
-  const [runState, setRunState] = useState<AiRunState>({ status: 'idle' })
+  const userId = user?.id ?? null
+  const {
+    lifecycle,
+    revisions,
+    conversations,
+    activeConversationId,
+    messages,
+    runState,
+    setRunState,
+    startConversation,
+    selectConversation,
+    syncHistory,
+    appendTurn,
+    noteTurn,
+    adoptConversation,
+    addHistory,
+    cancelOlder,
+    olderControls,
+    manage,
+    managing,
+    revisionFor,
+    canManage,
+    updateMessage,
+    updateMessages,
+  } = useAiConversations(userId)
   const [reasoningEffort, setReasoningEffort] =
     useState<AiReasoningEffort>('medium')
-  const [providerCatalog, setProviderCatalog] = useState<{
-    userId: number | null
-    items: AiUiProvider[]
-  } | null>(null)
-  const [providerProfiles, setProviderProfiles] = useState<
-    AiUiProviderProfile[]
-  >([])
+  const { historyList, ...workspace } = useAiWorkspaceData(
+    userId,
+    lifecycle,
+    addHistory
+  )
+  const refreshList = historyList.refresh
+  const { providers, providerProfiles } = workspace
   const [personas, setPersonas] = useState<AiPersona[]>([])
   const [skills, setSkills] = useState<AiSkill[]>([])
   const [selectedPersonaId, setSelectedPersonaId] = useState<string | null>(
@@ -89,83 +103,7 @@ export function useAiChat() {
   const [capabilityStatus, setCapabilityStatus] =
     useState<AiCapabilityStatus>('guest')
   const [capabilityError, setCapabilityError] = useState<string | null>(null)
-  const controller = useRef<AbortController | null>(null)
-  const workspaceGeneration = useRef(0)
   const capabilityGeneration = useRef(0)
-  const historyGeneration = useRef(0)
-  const pendingEdit = useRef<object | null>(null)
-  const userId = user?.id ?? null
-  const providers =
-    providerCatalog?.userId === userId ? providerCatalog.items : EMPTY_PROVIDERS
-
-  useEffect(() => {
-    let cancelled = false
-    void fetchAiProviders()
-      .then((items) => {
-        if (!cancelled && items)
-          setProviderCatalog({
-            userId,
-            items: items
-              .filter(
-                (item) =>
-                  userId !== null ||
-                  (item.id === GUEST_PROVIDER_ID &&
-                    item.default_model === GUEST_MODEL)
-              )
-              .map((item) => ({
-                id: item.id,
-                name: item.name,
-                defaultBaseUrl: item.default_base_url,
-                defaultModel: item.default_model,
-                isDefault: item.is_default === true,
-              })),
-          })
-      })
-      .catch(() => undefined)
-    return () => {
-      cancelled = true
-    }
-  }, [userId])
-
-  useEffect(() => {
-    const generation = ++workspaceGeneration.current
-    ++historyGeneration.current
-    pendingEdit.current = null
-    controller.current?.abort()
-    controller.current = null
-    const emptyConversation = newConversation()
-    setConversations([emptyConversation])
-    setActiveConversationId(emptyConversation.id)
-    setMessagesByConversation({ [emptyConversation.id]: [] })
-    setProviderProfiles([])
-    setRunState({ status: 'idle' })
-
-    if (userId)
-      void Promise.all([fetchAiConversations(), fetchAiProviderProfiles()])
-        .then(([conversationItems, profileItems]) => {
-          if (workspaceGeneration.current !== generation) return
-          const mapped = (conversationItems ?? []).map(mapConversation)
-          if (mapped.length)
-            setConversations((current) => [
-              ...current,
-              ...mapped.filter(
-                (item) => !current.some((existing) => existing.id === item.id)
-              ),
-            ])
-          setProviderProfiles((profileItems ?? []).map(mapProviderProfile))
-        })
-        .catch(() => undefined)
-    return () => {
-      if (workspaceGeneration.current === generation) {
-        ++workspaceGeneration.current
-        ++historyGeneration.current
-        pendingEdit.current = null
-        controller.current?.abort()
-        controller.current = null
-      }
-    }
-  }, [userId])
-
   const refreshCapabilities = useCallback(async () => {
     if (!userId) return
     const generation = ++capabilityGeneration.current
@@ -214,109 +152,15 @@ export function useAiChat() {
     }
   }, [refreshCapabilities, userId])
 
-  const startConversation = useCallback(() => {
-    ++historyGeneration.current
-    pendingEdit.current = null
-    const currentConversation = conversations.find(
-      (conversation) => conversation.id === activeConversationId
-    )
-    const currentMessages = messagesByConversation[activeConversationId] ?? []
-    const isBlankLocalConversation =
-      runState.status !== 'running' &&
-      currentConversation?.id.includes('-local-') === true &&
-      currentConversation.title === '新对话' &&
-      currentMessages.length === 0
-
-    if (isBlankLocalConversation) {
-      setActiveConversationId(currentConversation.id)
-      setRunState({ status: 'idle' })
-      return currentConversation
-    }
-
-    controller.current?.abort()
-    const conversation = newConversation()
-    setConversations((items) => [conversation, ...items])
-    setMessagesByConversation((items) => ({
-      ...items,
-      [conversation.id]: [],
-    }))
-    setActiveConversationId(conversation.id)
-    setRunState({ status: 'idle' })
-    return conversation
-  }, [
-    activeConversationId,
-    conversations,
-    messagesByConversation,
-    runState.status,
-  ])
-
-  const selectConversation = useCallback(
-    (conversationId: string) => {
-      pendingEdit.current = null
-      const generation = ++historyGeneration.current
-      const workspace = workspaceGeneration.current
-      controller.current?.abort()
-      setActiveConversationId(conversationId)
-      setRunState({ status: 'idle' })
-      if (!user || conversationId.includes('-local-')) return
-      void fetchAiConversation(conversationId)
-        .then((conversation) => {
-          if (
-            !conversation ||
-            historyGeneration.current !== generation ||
-            workspaceGeneration.current !== workspace
-          )
-            return
-          setMessagesByConversation((current) => {
-            const previous = new Map(
-              current[conversationId]?.map((message) => [message.id, message])
-            )
-            return {
-              ...current,
-              [conversationId]: (conversation.messages ?? []).map((item) => {
-                const message = mapMessage(item)
-                const existing = previous.get(message.id)
-                return existing
-                  ? {
-                      ...message,
-                      renderKey: existing.renderKey,
-                      createdAt: message.createdAt ?? existing.createdAt,
-                      reasoningSummary:
-                        message.reasoningSummary ?? existing.reasoningSummary,
-                      metrics: existing.metrics,
-                    }
-                  : message
-              }),
-            }
-          })
-        })
-        .catch((error: unknown) => {
-          if (
-            historyGeneration.current !== generation ||
-            workspaceGeneration.current !== workspace
-          )
-            return
-          setRunState({ status: 'error', message: errorMessage(error) })
-        })
-    },
-    [user]
-  )
-
-  const updateMessage = useCallback(
-    (
-      conversationId: string,
-      messageId: string,
-      update: (message: AiUiMessage) => AiUiMessage
-    ) => {
-      setMessagesByConversation((current) => ({
-        ...current,
-        [conversationId]: (current[conversationId] ?? []).map((message) =>
-          message.id === messageId ? update(message) : message
-        ),
-      }))
-    },
-    []
-  )
+  const lastAttempt = useRef<{
+    workspace: number
+    history: number
+    conversationId: string
+    userMessageId: string
+    assistantMessageId: string
+    modelId?: string
+    payload: AiRunPayload
+  } | null>(null)
 
   const sendTextMessage = useCallback(
     async (
@@ -324,24 +168,35 @@ export function useAiChat() {
       options?: {
         reuseUser?: boolean
         parentMessageId?: string
-        providerProfileId?: string | null
-        modelId?: string | null
+        previousMessages?: AiUiMessage[]
+        retryPayload?: AiRunPayload
+        attachments?: AiRunPayload['attachments']
+        fileDraft?: AiComposerSubmitPayload
+        modelId?: string
       }
     ) => {
       const text = raw.trim()
-      if (!text || controller.current || pendingEdit.current) return
-      ++historyGeneration.current
-      const generation = workspaceGeneration.current
+      if (!text || lifecycle.controller) return
+      if (lifecycle.managing === activeConversationId)
+        throw new AiComposerSubmitError('正在更新会话，请稍后再试。')
+      cancelOlder()
+      lifecycle.readback?.abort()
+      const history = ++lifecycle.history
+      const generation = lifecycle.workspace
       const conversationId = activeConversationId
-      const userMessageId = localId('user')
+      const userMessageId = options?.parentMessageId ?? localId('user')
       const assistantMessageId = localId('assistant')
       const userMessage: AiUiMessage = {
         id: userMessageId,
+        renderKey: userMessageId,
         conversationId,
         role: 'user',
+        ...pendingFiles(
+          options?.attachments ?? options?.retryPayload?.attachments
+        ),
         blocks: [{ type: 'text', text, format: 'markdown' }],
         status: 'completed',
-        createdAt: now(),
+        createdAt: new Date().toISOString(),
       }
       const assistantMessage: AiUiMessage = {
         id: assistantMessageId,
@@ -351,36 +206,70 @@ export function useAiChat() {
         blocks: [],
         status: 'streaming',
       }
-      setMessagesByConversation((current) => ({
-        ...current,
-        [conversationId]: [
-          ...(current[conversationId] ?? []),
-          ...(options?.reuseUser ? [] : [userMessage]),
-          assistantMessage,
-        ],
-      }))
-      if (!options?.reuseUser)
-        setConversations((items) =>
-          items.map((item) =>
-            item.id === conversationId
-              ? {
-                  ...item,
-                  title:
-                    item.title === '新对话' ? text.slice(0, 48) : item.title,
-                  updatedAt: now(),
-                }
-              : item
-          )
-        )
+      appendTurn(
+        conversationId,
+        options?.reuseUser ? null : userMessage,
+        assistantMessage,
+        text
+      )
       setRunState({ status: 'running', messageId: assistantMessageId })
       const requestController = new AbortController()
-      controller.current = requestController
+      lifecycle.controller = requestController
       let failed = false
       let terminal = false
       let resolvedConversationId = conversationId
+      const identity = runIdentity(
+        userId,
+        conversationId,
+        options?.parentMessageId
+      )
+      let operationId =
+        options?.retryPayload?.client_reply_id ??
+        options?.retryPayload?.client_turn_id ??
+        undefined
+      if (!operationId && userId !== null) {
+        const bytes = crypto.getRandomValues(new Uint8Array(16))
+        operationId =
+          'msg_' +
+          Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join(
+            ''
+          )
+      }
+      let pendingReplyId = operationId
+      let mayRetry = true
+      let previousMessages = options?.previousMessages
+      const restoreUnacceptedEdit = (uncertain: boolean) => {
+        if (previousMessages) {
+          const original = previousMessages
+          updateMessages(resolvedConversationId, () => original)
+          previousMessages = undefined
+          // A disconnect may lose the completion event after the server commits.
+          // Reconcile the current workspace only; a new run owns its own snapshot.
+          if (
+            uncertain &&
+            lifecycle.history === history &&
+            lifecycle.workspace === generation &&
+            userId !== null &&
+            !isLocalId(resolvedConversationId)
+          ) {
+            void syncHistory(resolvedConversationId, {
+              replyId: pendingReplyId,
+              mayRetry,
+            })
+          }
+        }
+      }
       const isCurrentRun = () =>
-        workspaceGeneration.current === generation &&
-        controller.current === requestController
+        lifecycle.workspace === generation &&
+        lifecycle.controller === requestController
+      let accepted = false
+      const reportError = (error: Extract<AiRunState, { status: 'error' }>) => {
+        setRunState(
+          !accepted && error.retryable && options?.fileDraft
+            ? { ...error, retryDraft: options.fileDraft }
+            : error
+        )
+      }
       const handleAbort = () => {
         if (!isCurrentRun()) return
         if (!terminal) {
@@ -393,184 +282,204 @@ export function useAiChat() {
             })
           )
         }
-        controller.current = null
-        if (!failed) setRunState({ status: 'idle' })
+        restoreUnacceptedEdit(true)
+        lifecycle.controller = null
+        if (!terminal && !accepted && options?.fileDraft) {
+          // The server may already have committed this turn. Keep its receipt
+          // so retry can resume without appending a duplicate question.
+          reportError({
+            status: 'error',
+            message: '已停止，尚未确认附件是否送达。可重试原请求。',
+            retryable: true,
+          })
+        } else if (!failed) setRunState({ status: 'idle' })
       }
       requestController.signal.addEventListener('abort', handleAbort, {
         once: true,
       })
-      const defaultProfileId =
-        providerProfiles.find((profile) => profile.isDefault)?.id ?? null
+      const previous = lastAttempt.current
+      const modelId =
+        options?.modelId ??
+        (previous?.workspace === generation &&
+        previous.conversationId === conversationId
+          ? previous.modelId
+          : undefined)
       const selectedProfileId =
-        options?.providerProfileId !== undefined
-          ? options.providerProfileId
-          : defaultProfileId
-      const selectedModelId = selectedProfileId
-        ? null
-        : options?.modelId !== undefined
-          ? options.modelId
+        modelId !== undefined
+          ? providerProfileId(modelId)
+          : (providerProfiles.find((profile) => profile.isDefault)?.id ?? null)
+      const selectedModelId =
+        modelId !== undefined
+          ? publicModelId(modelId)
           : (providers.find((provider) => provider.isDefault)?.id ??
             providers[0]?.id ??
             null)
 
-      const adoptServerConversation = (serverConversationId: string) => {
-        if (serverConversationId === resolvedConversationId) return
-        const previousId = resolvedConversationId
-        resolvedConversationId = serverConversationId
-        setMessagesByConversation((current) => {
-          const migrated = (current[previousId] ?? []).map((message) => ({
-            ...message,
-            conversationId: serverConversationId,
-          }))
-          const next = { ...current, [serverConversationId]: migrated }
-          delete next[previousId]
-          return next
-        })
-        setConversations((items) =>
-          items.map((item) =>
-            item.id === previousId
-              ? { ...item, id: serverConversationId }
-              : item
-          )
-        )
-        setActiveConversationId((current) =>
-          current === previousId ? serverConversationId : current
-        )
+      const attempt = {
+        workspace: generation,
+        history,
+        conversationId,
+        userMessageId,
+        assistantMessageId,
+        modelId,
+        payload: {
+          ...(options?.retryPayload ?? {
+            message: text,
+            ...(options?.attachments?.length && {
+              attachments: options.attachments,
+            }),
+            ...identity,
+            ...(identity.parent_message_id &&
+              revisions.has(conversationId) && {
+                expected_history_revision: revisions.get(conversationId),
+              }),
+            ...(operationId &&
+              (identity.parent_message_id
+                ? { client_reply_id: operationId }
+                : { client_turn_id: operationId })),
+            provider_profile_id: userId ? selectedProfileId : null,
+            model_id:
+              !selectedProfileId &&
+              (userId || selectedModelId === GUEST_PROVIDER_ID)
+                ? selectedModelId
+                : null,
+            persona_id: userId ? selectedPersonaId : null,
+            skill_ids: userId ? selectedSkillIds : [],
+            ...(!userId && { reasoning_effort: reasoningEffort }),
+          }),
+        },
       }
-
+      lastAttempt.current = attempt
+      let rejected = false
+      let fileRejection = ''
+      let missedHistory = false
       const handleEvent = (event: AiStreamEvent) => {
         if (!isCurrentRun() || requestController.signal.aborted || terminal)
           return
-        if (event.type === 'run.started') {
-          adoptServerConversation(event.conversation_id)
-          return
-        }
-        if (event.type === 'content.delta') {
-          const summaryPart = event.data.reasoning_summary_part
-          if (typeof summaryPart === 'string' && summaryPart.trim()) {
-            updateMessage(
-              resolvedConversationId,
-              assistantMessageId,
-              (message) => ({
-                ...message,
-                reasoningSummary: message.reasoningSummary
-                  ? `${message.reasoningSummary}\n\n${summaryPart}`
-                  : summaryPart,
-              })
-            )
-            return
+        const revision = event.data.history_revision
+        if (userId !== null && typeof revision === 'number') {
+          const acknowledgesUser =
+            event.type === 'run.started' ||
+            (event.type === 'run.failed' &&
+              typeof event.data.user_message_id === 'string')
+          if (acknowledgesUser && !isLocalId(conversationId)) {
+            const visible = revisions.get(conversationId)
+            const base = attempt.payload.parent_message_id
+              ? revision
+              : revision - 1
+            missedHistory = visible === undefined || visible !== base
           }
-          const delta = event.data.delta
-          if (typeof delta !== 'string') return
-          updateMessage(
-            resolvedConversationId,
-            assistantMessageId,
-            (message) => ({
-              ...message,
-              blocks: appendTextDelta(message.blocks, delta),
-            })
+          // A newly appended turn can follow a write this tab never displayed.
+          // Only a full snapshot may advance the visible version in that case.
+          if (!missedHistory) revisions.set(event.conversation_id, revision)
+          if (
+            event.type === 'run.started' &&
+            attempt.payload.parent_message_id &&
+            attempt.payload.expected_history_revision == null
           )
-          return
+            attempt.payload.expected_history_revision = revision
         }
-        if (event.type === 'component.upsert') {
-          const block = parseBlock(event.data.block)
-          if (!block) return
-          updateMessage(
-            resolvedConversationId,
-            assistantMessageId,
-            (message) => ({
+        const acknowledged = acknowledgedTurn(userId, event)
+        if (acknowledged) {
+          if (!accepted && userMessage.filesPending)
+            noteTurn(resolvedConversationId, text)
+          accepted = true
+          if (
+            event.data.edit_pending === true ||
+            event.data.replayed === true
+          ) {
+            pendingReplyId = event.message_id
+            mayRetry = true
+          } else previousMessages = undefined
+          const { conversationId: nextId, userMessageId: savedId } =
+            acknowledged
+          attempt.conversationId = nextId
+          if (savedId) {
+            attempt.userMessageId = savedId
+            if (!attempt.payload.client_turn_id)
+              attempt.payload = {
+                ...attempt.payload,
+                conversation_id: nextId,
+                parent_message_id: savedId,
+              }
+          }
+          if (nextId !== resolvedConversationId) {
+            adoptConversation(resolvedConversationId, nextId)
+            resolvedConversationId = nextId
+          }
+          if (savedId)
+            updateMessage(resolvedConversationId, userMessageId, (message) => ({
               ...message,
-              blocks: [...message.blocks, block],
-            })
-          )
-          return
+              id: savedId,
+              filesPending: false,
+            }))
         }
+        updateMessage(resolvedConversationId, assistantMessageId, (message) =>
+          applyAssistantEvent(message, event)
+        )
         if (event.type === 'message.completed') {
+          delete attempt.payload.attachments
           terminal = true
-          const blocks = parseBlocks(event.data.blocks)
-          updateMessage(
-            resolvedConversationId,
-            assistantMessageId,
-            (message) => ({
-              ...message,
-              id: event.message_id,
-              blocks: blocks.length ? blocks : message.blocks,
-              status: 'completed',
-              createdAt: event.created_at,
-              reasoningSummary:
-                stringValue(event.data.reasoning_summary)?.trim() ||
-                message.reasoningSummary,
-              metrics: parseMessageMetrics(event.data),
-            })
-          )
-          return
+          previousMessages = undefined
+          if (missedHistory || event.data.replayed === true)
+            void syncHistory(resolvedConversationId)
         }
         if (event.type === 'run.failed') {
+          const changed = event.data.code === 'AI_CONVERSATION_CHANGED'
+          if ((changed || missedHistory) && !previousMessages)
+            void syncHistory(resolvedConversationId)
+          rejected = !changed && event.data.code !== 'AI_STORAGE_UNAVAILABLE'
+          mayRetry = !changed && event.data.retryable === true
           terminal = true
           failed = true
           const code = stringValue(event.data.code)
           const message =
             stringValue(event.data.message) || '生成失败，请稍后重试。'
-          updateMessage(resolvedConversationId, assistantMessageId, (item) => ({
-            ...item,
-            status: 'failed',
-          }))
-          setRunState({
+          if (!accepted && options?.fileDraft && !mayRetry)
+            fileRejection = message
+          reportError({
             status: 'error',
             code,
             message,
-            retryable: event.data.retryable === true,
+            retryable: mayRetry,
           })
         }
       }
 
       try {
-        await streamAiRun(
-          {
-            message: text,
-            conversation_id: conversationId,
-            provider_profile_id: userId ? selectedProfileId : null,
-            model_id:
-              userId || selectedModelId === GUEST_PROVIDER_ID
-                ? selectedModelId
-                : null,
-            parent_message_id: userId
-              ? (options?.parentMessageId ?? null)
-              : null,
-            persona_id: userId ? selectedPersonaId : null,
-            skill_ids: userId ? selectedSkillIds : [],
-            ...(!userId && { reasoning_effort: reasoningEffort }),
+        await streamAiRun(attempt.payload, {
+          signal: requestController.signal,
+          onEvent: handleEvent,
+          allowLegacyFallback: !options?.retryPayload,
+          onLegacyEdit: () => {
+            // A legacy API cannot deduplicate a send whose response was lost.
+            delete attempt.payload.client_turn_id
+            delete attempt.payload.client_reply_id
+            pendingReplyId = undefined
+            mayRetry = false
           },
-          {
-            signal: requestController.signal,
-            onEvent: handleEvent,
-            onProtocolError: (error) => {
-              if (
-                !isCurrentRun() ||
-                requestController.signal.aborted ||
-                terminal
-              )
-                return
-              failed = true
-              terminal = true
-              updateMessage(
-                resolvedConversationId,
-                assistantMessageId,
-                (message) => ({
-                  ...message,
-                  status: 'failed',
-                })
-              )
-              setRunState({
-                status: 'error',
-                code: 'AI_PROTOCOL_UNSUPPORTED',
-                message: error.message,
-                retryable: true,
+          onProtocolError: (error) => {
+            if (!isCurrentRun() || requestController.signal.aborted || terminal)
+              return
+            failed = true
+            terminal = true
+            updateMessage(
+              resolvedConversationId,
+              assistantMessageId,
+              (message) => ({
+                ...message,
+                status: 'failed',
               })
-              requestController.abort()
-            },
-          }
-        )
+            )
+            reportError({
+              status: 'error',
+              code: 'AI_PROTOCOL_UNSUPPORTED',
+              message: error.message,
+              retryable: mayRetry,
+            })
+            requestController.abort()
+          },
+        })
         if (!isCurrentRun()) return
         if (!terminal && !requestController.signal.aborted) {
           failed = true
@@ -582,11 +491,11 @@ export function useAiChat() {
               status: 'interrupted',
             })
           )
-          setRunState({
+          reportError({
             status: 'error',
             code: 'AI_STREAM_INTERRUPTED',
             message: '连接提前结束，已保留收到的内容。',
-            retryable: true,
+            retryable: mayRetry,
           })
         }
       } catch (error) {
@@ -601,6 +510,16 @@ export function useAiChat() {
             })
           )
         } else {
+          const status = (error as { status?: number } | null)?.status
+          if (
+            options?.fileDraft &&
+            !accepted &&
+            status &&
+            status >= 400 &&
+            status < 500
+          ) {
+            fileRejection = errorMessage(error)
+          }
           failed = true
           updateMessage(
             resolvedConversationId,
@@ -610,172 +529,252 @@ export function useAiChat() {
               status: 'failed',
             })
           )
-          setRunState({
+          reportError({
             status: 'error',
             message: errorMessage(error),
-            retryable: true,
+            retryable: mayRetry,
           })
         }
       } finally {
         requestController.signal.removeEventListener('abort', handleAbort)
         if (isCurrentRun()) {
+          restoreUnacceptedEdit(!rejected)
           if (!failed) setRunState({ status: 'idle' })
-          controller.current = null
+          if (userId && revisions.has(resolvedConversationId)) refreshList()
+          lifecycle.controller = null
         }
+      }
+      if (
+        fileRejection &&
+        lifecycle.workspace === generation &&
+        lifecycle.history === history
+      ) {
+        updateMessages(conversationId, (items) =>
+          items.filter(
+            (item) =>
+              item.id !== userMessageId && item.id !== assistantMessageId
+          )
+        )
+        lastAttempt.current = null
+        setRunState({ status: 'idle' })
+        throw new AiComposerSubmitError(fileRejection)
       }
     },
     [
       activeConversationId,
+      lifecycle,
+      appendTurn,
+      noteTurn,
+      cancelOlder,
+      refreshList,
+      adoptConversation,
+      setRunState,
       providerProfiles,
       providers,
+      revisions,
+      syncHistory,
       reasoningEffort,
       selectedPersonaId,
       selectedSkillIds,
       updateMessage,
+      updateMessages,
       userId,
     ]
   )
 
+  const encoding = useRef(0)
   const sendMessage = useCallback(
     async (payload: AiComposerSubmitPayload) => {
-      if (pendingEdit.current) {
-        throw new AiComposerSubmitError('正在保存编辑，请稍后再发送。')
-      }
-      if (payload.files.length) {
-        throw new AiComposerSubmitError(
-          '当前服务暂不支持附件，请移除附件后重试。'
-        )
-      }
       const prompt = buildAiCommandPrompt(payload.markdown, payload.commandId)
+      const error = metaphysicsError(metaphysics, prompt)
+      if (error) throw new AiComposerSubmitError(error)
+      if (!payload.files.length)
+        return sendTextMessage(prompt, { modelId: payload.modelId })
+      if (!userId || canSubmitWithoutModel(prompt))
+        throw new AiComposerSubmitError('附件仅用于登录后的普通对话。')
+      const { workspace, history } = lifecycle
+      const task = ++encoding.current
+      const files = await encodeFiles(
+        payload.files,
+        attachmentMode(payload.modelId, providers, providerProfiles)
+      )
+      if (task !== encoding.current)
+        throw new AiComposerSubmitError('已停止，附件尚未发送。')
+      if (
+        lifecycle.controller ||
+        lifecycle.workspace !== workspace ||
+        lifecycle.history !== history
+      )
+        throw new AiComposerSubmitError('会话已切换，附件尚未发送。')
       await sendTextMessage(prompt, {
-        providerProfileId: providerProfileId(payload.modelId),
-        modelId: publicModelId(payload.modelId),
+        modelId: payload.modelId,
+        attachments: files,
+        fileDraft: payload,
       })
     },
-    [sendTextMessage]
+    [
+      sendTextMessage,
+      metaphysics,
+      userId,
+      providers,
+      providerProfiles,
+      lifecycle,
+    ]
   )
 
-  const stop = useCallback(() => controller.current?.abort(), [])
+  const stop = useCallback(() => {
+    ++encoding.current
+    lifecycle.controller?.abort()
+  }, [lifecycle])
 
   const editMessage = useCallback(
-    async (messageId: string, content: string) => {
-      if (controller.current || pendingEdit.current || !content.trim()) return
-      const items = messagesByConversation[activeConversationId] ?? []
-      const index = items.findIndex((message) => message.id === messageId)
-      if (index < 0 || items[index].role !== 'user') return
-      const operation = {}
-      const generation = workspaceGeneration.current
-      const history = historyGeneration.current
-      const isCurrentEdit = () =>
-        pendingEdit.current === operation &&
-        workspaceGeneration.current === generation &&
-        historyGeneration.current === history
-      pendingEdit.current = operation
-      if (user && !messageId.includes('-local-')) {
-        try {
-          await updateAiMessage(messageId, content)
-        } catch (error) {
-          if (isCurrentEdit()) {
-            pendingEdit.current = null
-            setRunState({ status: 'error', message: errorMessage(error) })
-          }
-          return
-        }
+    async (
+      messageId: string,
+      content: string,
+      modelId?: string,
+      retryPayload?: AiRunPayload
+    ) => {
+      if (
+        lifecycle.controller ||
+        lifecycle.managing === activeConversationId ||
+        !content.trim()
+      )
+        return
+      const index = messages.findIndex((message) => message.id === messageId)
+      if (
+        index < 0 ||
+        messages[index].role !== 'user' ||
+        messages[index].filesPending
+      )
+        return
+      const error =
+        metaphysicsError(metaphysics, content) ?? modelError(modelId, content)
+      if (error) {
+        setRunState({ status: 'error', message: error })
+        return
       }
-      if (!isCurrentEdit()) return
-      pendingEdit.current = null
-      setMessagesByConversation((current) => ({
-        ...current,
-        [activeConversationId]: (current[activeConversationId] ?? [])
-          .slice(0, index + 1)
-          .map((message) =>
-            message.id === messageId
-              ? {
-                  ...message,
-                  blocks: [{ type: 'text', text: content, format: 'markdown' }],
-                }
-              : message
-          ),
-      }))
+      updateMessages(activeConversationId, (current) =>
+        current.slice(0, index + 1).map((message) =>
+          message.id === messageId
+            ? {
+                ...message,
+                blocks: [{ type: 'text', text: content, format: 'markdown' }],
+              }
+            : message
+        )
+      )
       await sendTextMessage(content, {
         reuseUser: true,
         parentMessageId: messageId,
+        previousMessages: messages,
+        modelId,
+        retryPayload,
       })
     },
-    [activeConversationId, messagesByConversation, sendTextMessage, user]
+    [
+      activeConversationId,
+      messages,
+      sendTextMessage,
+      metaphysics,
+      lifecycle,
+      updateMessages,
+      setRunState,
+    ]
   )
 
   const regenerate = useCallback(
-    async (messageId: string) => {
-      if (controller.current || pendingEdit.current) return
-      const items = messagesByConversation[activeConversationId] ?? []
-      const index = items.findIndex((message) => message.id === messageId)
+    async (messageId: string, modelId?: string) => {
+      if (lifecycle.controller || lifecycle.managing === activeConversationId)
+        return
+      const index = messages.findIndex((message) => message.id === messageId)
       if (index < 0) return
-      const source = [...items.slice(0, index)]
+      const source = [...messages.slice(0, index)]
         .reverse()
         .find((message) => message.role === 'user')
-      if (!source) return
-      setMessagesByConversation((current) => ({
-        ...current,
-        [activeConversationId]: (current[activeConversationId] ?? []).slice(
-          0,
-          index
-        ),
-      }))
-      await sendTextMessage(firstText(source.blocks), {
+      if (!source || source.filesPending) return
+      const text = firstText(source.blocks)
+      const error =
+        metaphysicsError(metaphysics, text) ?? modelError(modelId, text)
+      if (error) {
+        setRunState({ status: 'error', message: error })
+        return
+      }
+      updateMessages(activeConversationId, (current) => current.slice(0, index))
+      await sendTextMessage(text, {
         reuseUser: true,
         parentMessageId: source.id,
+        previousMessages: messages,
+        modelId,
       })
     },
-    [activeConversationId, messagesByConversation, sendTextMessage]
+    [
+      activeConversationId,
+      messages,
+      sendTextMessage,
+      lifecycle,
+      updateMessages,
+      metaphysics,
+      setRunState,
+    ]
   )
 
   const retryLast = useCallback(() => {
-    const items = messagesByConversation[activeConversationId] ?? []
-    const message = [...items]
-      .reverse()
-      .find((item) => item.role === 'assistant')
-    if (message) regenerate(message.id)
-  }, [activeConversationId, messagesByConversation, regenerate])
-
-  const setFeedback = useCallback(
-    (messageId: string, value: 'like' | 'dislike' | 'none') => {
-      updateMessage(activeConversationId, messageId, (message) => ({
-        ...message,
-        feedback: value === 'none' ? null : value,
-      }))
-      if (user && !messageId.includes('-local-'))
-        void updateAiFeedback(messageId, value).catch((error: unknown) =>
-          setRunState({ status: 'error', message: errorMessage(error) })
+    if (
+      lifecycle.managing === activeConversationId ||
+      runState.status !== 'error' ||
+      !runState.retryable ||
+      lifecycle.readback
+    )
+      return
+    const attempt = lastAttempt.current
+    if (
+      attempt &&
+      attempt.workspace === lifecycle.workspace &&
+      attempt.history === lifecycle.history &&
+      attempt.conversationId === activeConversationId
+    ) {
+      if (!attempt.payload.parent_message_id) {
+        const error = metaphysicsError(metaphysics, attempt.payload.message)
+        if (error) {
+          setRunState({ status: 'error', message: error })
+          return
+        }
+        updateMessages(activeConversationId, (current) =>
+          current.filter(
+            (item) =>
+              item.id !== attempt.userMessageId &&
+              item.id !== attempt.assistantMessageId
+          )
         )
-    },
-    [activeConversationId, updateMessage, user]
-  )
-
-  const saveProvider = useCallback(
-    async (draft: AiProviderDraft) => {
-      if (!user) {
-        throw new Error('登录后可以保存自己的模型和 API Key。')
+        return sendTextMessage(attempt.payload.message, {
+          retryPayload: attempt.payload,
+          fileDraft: runState.retryDraft,
+        })
       }
-      const saved = await saveAiProviderProfile({
-        provider: draft.provider as
-          | 'deepseek'
-          | 'openai'
-          | 'openrouter'
-          | 'openai-compatible',
-        name: draft.name,
-        base_url: draft.baseUrl,
-        model: draft.model,
-        api_key: draft.apiKey ?? null,
-        is_default: draft.isDefault,
-      })
-      if (saved)
-        setProviderProfiles((items) => [
-          mapProviderProfile(saved),
-          ...items.filter((item) => item.id !== saved.id),
-        ])
-    },
-    [user]
+      return editMessage(
+        attempt.userMessageId,
+        attempt.payload.message,
+        attempt.modelId,
+        attempt.payload
+      )
+    }
+  }, [
+    activeConversationId,
+    lifecycle,
+    editMessage,
+    sendTextMessage,
+    updateMessages,
+    runState,
+    setRunState,
+    metaphysics,
+  ])
+
+  const setFeedback = useAiFeedback(
+    userId,
+    activeConversationId,
+    messages,
+    updateMessage,
+    updateAiFeedback
   )
 
   const selectPersona = useCallback(
@@ -808,10 +807,12 @@ export function useAiChat() {
   const savePersona = useCallback(
     async ({ id, ...payload }: AiPersonaDraft) => {
       if (!userId) throw new Error('登录后可以管理自己的角色。')
+      const workspace = lifecycle.workspace
       const saved = id
         ? await updateAiPersona(id, payload)
         : await createAiPersona(payload)
       if (!saved) throw new Error('角色保存失败，请重试。')
+      if (lifecycle.workspace !== workspace) return saved
       setPersonas((items) => [
         saved,
         ...items.filter((item) => item.id !== saved.id),
@@ -819,28 +820,32 @@ export function useAiChat() {
       setCapabilityStatus('ready')
       return saved
     },
-    [userId]
+    [userId, lifecycle]
   )
 
   const removePersona = useCallback(
     async (personaId: string) => {
       if (!userId) throw new Error('登录后可以管理自己的角色。')
+      const workspace = lifecycle.workspace
       await deleteAiPersona(personaId)
+      if (lifecycle.workspace !== workspace) return
       setPersonas((items) => items.filter((item) => item.id !== personaId))
       setSelectedPersonaId((current) =>
         current === personaId ? null : current
       )
     },
-    [userId]
+    [userId, lifecycle]
   )
 
   const saveSkill = useCallback(
     async ({ id, ...payload }: AiSkillDraft) => {
       if (!userId) throw new Error('登录后可以管理自己的 Skills。')
+      const workspace = lifecycle.workspace
       const saved = id
         ? await updateAiSkill(id, payload)
         : await createAiSkill(payload)
       if (!saved) throw new Error('Skill 保存失败，请重试。')
+      if (lifecycle.workspace !== workspace) return saved
       setSkills((items) => [
         saved,
         ...items.filter((item) => item.id !== saved.id),
@@ -848,26 +853,75 @@ export function useAiChat() {
       setCapabilityStatus('ready')
       return saved
     },
-    [userId]
+    [userId, lifecycle]
   )
 
   const removeSkill = useCallback(
     async (skillId: string) => {
       if (!userId) throw new Error('登录后可以管理自己的 Skills。')
+      const workspace = lifecycle.workspace
       await deleteAiSkill(skillId)
+      if (lifecycle.workspace !== workspace) return
       setSkills((items) => items.filter((item) => item.id !== skillId))
       setSelectedSkillIds((current) => current.filter((id) => id !== skillId))
     },
-    [userId]
+    [userId, lifecycle]
   )
 
+  const historyControls: AiHistoryControls | undefined = userId
+    ? {
+        ...historyList.controls,
+        ...olderControls,
+        disabled: managing || runState.status === 'running',
+        canManage,
+        onExport: async (id: string, signal: AbortSignal) => {
+          const revision = revisionFor(id)
+          if (revision == null || isLocalId(id)) throw new Error()
+          try {
+            await exportConversation(id, revision, signal)
+          } catch (error) {
+            if (
+              !signal.aborted &&
+              (error as { status?: number })?.status === 409
+            ) {
+              refreshList()
+              if (lifecycle.active === id && !lifecycle.controller)
+                void syncHistory(id)
+              throw Object.assign(new Error(), { name: 'HistoryConflict' })
+            }
+            throw error
+          }
+        },
+        onManage: async (...args) => {
+          const owner = lifecycle.workspace
+          try {
+            await manage(...args)
+          } catch (error) {
+            // Keep the current page and retry target after transient failures.
+            if (
+              owner === lifecycle.workspace &&
+              error instanceof Error &&
+              error.name === 'HistoryConflict'
+            )
+              refreshList()
+            throw error
+          }
+          if (owner === lifecycle.workspace) refreshList()
+        },
+      }
+    : undefined
+
   return {
-    conversations,
+    metaphysics,
+    historyControls,
+    conversations:
+      userId && !historyList.current
+        ? conversations.filter((item) => isLocalId(item.id))
+        : conversations,
     activeConversationId,
-    messages: messagesByConversation[activeConversationId] ?? [],
+    messages,
     runState,
-    providers,
-    providerProfiles,
+    ...workspace,
     reasoningEffort,
     setReasoningEffort,
     personas,
@@ -878,7 +932,10 @@ export function useAiChat() {
     capabilityError,
     isAuthenticated: Boolean(userId),
     accountKey: userId,
-    startConversation,
+    startConversation: () => {
+      historyList.reset()
+      return startConversation()
+    },
     selectConversation,
     sendMessage,
     stop,
@@ -886,7 +943,6 @@ export function useAiChat() {
     regenerate,
     retryLast,
     setFeedback,
-    saveProvider,
     selectPersona,
     toggleSkill,
     refreshCapabilities,
@@ -897,140 +953,14 @@ export function useAiChat() {
   }
 }
 
-function mapConversation(value: {
-  id: string
-  title: string
-  updated_at?: string
-}): AiUiConversation {
-  return { id: value.id, title: value.title, updatedAt: value.updated_at }
-}
-
-function mapProviderProfile(value: {
-  id: string
-  provider: string
-  name: string
-  base_url: string
-  model: string
-  is_default: boolean
-  has_api_key: boolean
-  api_key_hint?: string | null
-}): AiUiProviderProfile {
-  return {
-    id: value.id,
-    provider: value.provider,
-    name: value.name,
-    baseUrl: value.base_url,
-    model: value.model,
-    isDefault: value.is_default,
-    hasApiKey: value.has_api_key,
-    apiKeyHint: value.api_key_hint,
-  }
-}
-
-function mapMessage(value: {
-  id: string
-  conversation_id: string
-  role: string
-  blocks: unknown[]
-  status: string
-  created_at?: string
-  feedback?: string | null
-}): AiUiMessage {
-  const blocks = parseBlocks(value.blocks)
-  const isSummary = (block: AiContentBlock) =>
-    block.type === 'custom' && block.name === 'sun-world.reasoning-summary'
-  const summary =
-    value.role === 'assistant' ? blocks.find(isSummary) : undefined
-  return {
-    id: value.id,
-    conversationId: value.conversation_id,
-    role: isRole(value.role) ? value.role : 'assistant',
-    blocks: summary ? blocks.filter((block) => !isSummary(block)) : blocks,
-    status: isMessageStatus(value.status) ? value.status : 'completed',
-    createdAt: value.created_at,
-    reasoningSummary:
-      summary?.type === 'custom' && typeof summary.payload === 'string'
-        ? summary.payload.trim() || undefined
-        : undefined,
-    feedback:
-      value.feedback === 'like' || value.feedback === 'dislike'
-        ? value.feedback
-        : null,
-  }
-}
-
-function parseMessageMetrics({
-  duration_ms,
-  usage,
-}: AiStreamEvent['data']): AiUiMessage['metrics'] {
-  const safeCount = (value: unknown) =>
-    typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
-      ? value
-      : undefined
-  const durationMs = safeCount(duration_ms)
-  const metrics: NonNullable<AiUiMessage['metrics']> = {}
-  if (durationMs !== undefined) metrics.durationMs = durationMs
-  if (usage && typeof usage === 'object' && !Array.isArray(usage)) {
-    const inputTokens = safeCount(usage.input_tokens)
-    const outputTokens = safeCount(usage.output_tokens)
-    const totalTokens = safeCount(usage.total_tokens)
-    if (
-      inputTokens !== undefined &&
-      outputTokens !== undefined &&
-      totalTokens === inputTokens + outputTokens
-    ) {
-      metrics.tokenUsage = { inputTokens, outputTokens, totalTokens }
-    }
-  }
-  return metrics.durationMs !== undefined || metrics.tokenUsage
-    ? metrics
-    : undefined
-}
-
-function parseBlocks(value: unknown): AiContentBlock[] {
-  return Array.isArray(value)
-    ? value
-        .map(parseBlock)
-        .filter((block): block is AiContentBlock => Boolean(block))
-    : []
-}
-
-function parseBlock(value: unknown): AiContentBlock | null {
-  if (!value || typeof value !== 'object' || !('type' in value)) return null
-  const type = (value as { type?: unknown }).type
-  if (
-    !['text', 'table', 'chart', 'link', 'record', 'custom'].includes(
-      String(type)
-    )
-  )
-    return null
-  return value as AiContentBlock
-}
-
-function appendTextDelta(
-  blocks: AiContentBlock[],
-  delta: string
-): AiContentBlock[] {
-  const index = blocks.findIndex((block) => block.type === 'text')
-  if (index < 0)
-    return [...blocks, { type: 'text', text: delta, format: 'markdown' }]
-  return blocks.map((block, position) =>
-    position === index && block.type === 'text'
-      ? { ...block, text: block.text + delta }
-      : block
-  )
-}
-
-function firstText(blocks: AiContentBlock[]) {
-  return blocks.find((block) => block.type === 'text')?.text ?? ''
-}
-
-function stringValue(value: unknown) {
-  return typeof value === 'string' ? value : undefined
-}
-
 function errorMessage(error: unknown) {
   return error instanceof Error ? error.message : 'AI 请求失败，请稍后重试。'
+}
+
+function modelError(modelId: string | undefined, text: string) {
+  return modelId === '' && !canSubmitWithoutModel(text)
+    ? '请选择可用模型后重试。'
+    : null
 }
 
 function providerProfileId(modelId: string) {
@@ -1041,18 +971,4 @@ function providerProfileId(modelId: string) {
 
 function publicModelId(modelId: string) {
   return modelId.startsWith('model:') ? modelId.slice('model:'.length) : null
-}
-
-function isRole(value: string): value is AiUiMessage['role'] {
-  return ['user', 'assistant', 'system', 'tool'].includes(value)
-}
-
-function isMessageStatus(value: string): value is AiUiMessage['status'] {
-  return [
-    'pending',
-    'streaming',
-    'completed',
-    'interrupted',
-    'failed',
-  ].includes(value)
 }

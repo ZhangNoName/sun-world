@@ -5,7 +5,8 @@
   grid-template-columns: var(--sidebar-width) minmax(0, 1fr) var(
       --sidebar-width
     );
-  width: 100vw;
+  grid-template-rows: auto minmax(0, 1fr);
+  width: 100%;
   height: 100dvh;
   overflow: hidden;
   color: var(--text-default);
@@ -13,7 +14,8 @@
 }
 .canvas-host {
   min-width: 0;
-  height: 100dvh;
+  min-height: 0;
+  touch-action: none;
   overflow: hidden;
 }
 .editor-sidebar {
@@ -61,10 +63,12 @@
   width: 28px;
   height: 28px;
 }
-.tree-toggle:disabled {
-  opacity: 0.45;
+span.tree-toggle {
+  color: var(--text-secondary);
+  cursor: default;
 }
-.tree-name {
+.tree-item .tree-name {
+  display: block;
   flex: 1;
   min-width: 0;
   padding: 0.35rem;
@@ -88,6 +92,7 @@
   bottom: 12px;
   left: 50%;
   display: flex;
+  white-space: nowrap;
   align-items: center;
   gap: var(--space-2);
   padding: 8px;
@@ -102,6 +107,7 @@
   place-items: center;
   width: 36px;
   height: 36px;
+  padding: 0;
   border: 0;
   border-radius: var(--radius-sm);
   color: var(--text-default);
@@ -112,30 +118,235 @@
   color: var(--btn-text-color);
   background: var(--color-brand);
 }
+.canvas-header,
+.project-header,
+.project-heading,
+.project-filter,
+.project-caption,
+.canvas-header a,
+.project-header a {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.canvas-header,
+.project-header {
+  min-height: 56px;
+  background: var(--bg-component);
+  border-bottom: 1px solid var(--border-default);
+  padding: 0 var(--space-4);
+}
+
+.canvas-header {
+  grid-column: 1 / -1;
+}
+.canvas-header a,
+.project-header a {
+  color: var(--text-strong);
+  text-decoration: none;
+  font-weight: 600;
+  flex: none;
+}
+.canvas-header a:hover,
+.project-header a:hover {
+  color: var(--color-brand);
+}
+.canvas-header h1,
+.project-caption h2 {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin: 0;
+  font-size: var(--font-size-base, 14px);
+  color: var(--text-strong);
+  font-weight: 600;
+}
+.canvas-header h1 {
+  flex: 1;
+  border-left: 1px solid var(--border-default);
+  padding-left: var(--space-3);
+}
+.canvas-header [role='status'],
+.project-caption p,
+.project-filter,
+.project-heading + p {
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+}
+.canvas-header .canvas-inspect {
+  display: none;
+}
+.canvas-properties {
+  max-height: 86dvh;
+  overflow: auto;
+}
+.canvas-properties .editor-sidebar {
+  padding: 0;
+  border: 0;
+  overflow: visible;
+  background: transparent;
+}
+.canvas-warning {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  line-height: 1.6;
+  position: absolute;
+  z-index: 5;
+  top: 68px;
+  left: 50%;
+  transform: translateX(-50%);
+  border: 1px solid var(--destructive);
+  border-radius: var(--radius-md);
+  background: var(--bg-component);
+  padding: 10px;
+  font-size: var(--font-size-sm);
+  width: min(460px, 92%);
+}
 @media (max-width: 840px) {
   .canvas-page {
-    --sidebar-width: 180px;
-    grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
   }
-  .editor-sidebar--right {
+  .canvas-page > .editor-sidebar {
     display: none;
+  }
+  .canvas-header .canvas-inspect {
+    display: inline-flex;
+  }
+  .canvas-header button,
+  .project-heading button {
+    min-height: 34px;
+  }
+  .canvas-header button[aria-label='另存为副本'] {
+    min-width: 32px;
+  }
+  .canvas-properties input {
+    min-height: 36px;
+    font-size: 16px;
+  }
+  .canvas-header {
+    gap: 4px;
+    padding: 0 8px;
+  }
+  .canvas-header h1 {
+    padding-left: 6px;
+  }
+  .canvas-toolbar {
+    gap: 2px;
+    bottom: max(10px, env(safe-area-inset-bottom));
   }
 }
-@media (max-width: 560px) {
-  .canvas-page {
-    grid-template-columns: 1fr;
+@media (max-width: 520px) {
+  .canvas-header [role='status']:not(:empty) {
+    position: absolute;
+    top: 60px;
+    right: 8px;
+    z-index: 1;
+    background: var(--bg-component);
+    padding: 4px 8px;
+    border-radius: var(--radius-md);
+    pointer-events: none;
   }
-  .editor-sidebar {
-    display: none;
+  .canvas-properties .property-form {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+  .canvas-properties .property-form > :first-child {
+    grid-column: span 2;
+  }
+}
 
-  .canvas-toolbar {
-    left: 0.5rem;
-    bottom: max(0.5rem, env(safe-area-inset-bottom));
-    width: calc(100% - 1rem);
-    max-width: calc(100vw - 1rem);
-    justify-content: flex-start;
-    overflow-x: auto;
-    transform: none;
-  }
+.canvas-projects {
+  background: var(--bg-page);
+  min-height: 100dvh;
+  color: var(--text-default);
+}
+.project-header,
+.project-heading,
+.project-filter,
+.project-caption {
+  justify-content: space-between;
+}
+.project-header {
+  padding-inline: max(1rem, (100% - 1100px) / 2);
+}
+.canvas-projects section {
+  max-width: 1132px;
+  margin: auto;
+  padding: clamp(24px, 5vw, 56px) 16px;
+}
+.project-heading h1 {
+  font-size: clamp(22px, 4vw, 30px);
+  font-weight: 650;
+}
+.project-heading + p {
+  margin-top: 8px;
+  line-height: 1.7;
+}
+.project-filter {
+  margin: 32px 0 14px;
+}
+.project-filter .sun-ui-field {
+  width: min(230px, 58%);
+}
+.project-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 265px), 1fr));
+  gap: 18px;
+  list-style: none;
+  padding: 0;
+  margin: 0 0 20px;
+}
+.project-grid li {
+  position: relative;
+  border-radius: 14px;
+  border: 1px solid var(--border-default);
+  background: var(--bg-component);
+  overflow: hidden;
+}
+.project-grid li:has(a:hover),
+.project-grid li:has(a:focus-visible) {
+  border-color: var(--color-brand);
+  box-shadow: var(--shadow-md);
+}
+.project-grid a:after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+.project-preview {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 24 / 13;
+  background:
+    radial-gradient(circle, var(--border-default) 1px, transparent 1px) 0 0 /
+      14px 14px,
+    var(--bg-page);
+  color: var(--text-secondary);
+  border-bottom: 1px solid var(--border-default);
+}
+.project-preview canvas,
+.project-preview span {
+  grid-area: 1 / 1;
+}
+.project-preview canvas {
+  width: 100%;
+}
+.project-preview span {
+  border: 1px dashed var(--border-default);
+  padding: 16px 28px;
+  font-size: var(--font-size-sm);
+  background: var(--bg-component);
+}
+.project-caption {
+  padding: 14px 12px 14px 16px;
+}
+.project-caption div {
+  min-width: 0;
+}
+.project-caption p {
+  margin: 4px 0 0;
+}
+.project-caption button {
+  position: relative;
 }

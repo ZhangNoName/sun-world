@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react'
+import { SunIcon } from '@sun-world/icons/react'
 
 export function ImageAttachmentPreview({ file }: { file: File }) {
   const [url, setUrl] = useState<string>()
+  const [failed, setFailed] = useState<string>()
 
   useEffect(() => {
     const nextUrl = URL.createObjectURL(file)
@@ -9,11 +11,14 @@ export function ImageAttachmentPreview({ file }: { file: File }) {
     return () => URL.revokeObjectURL(nextUrl)
   }, [file])
 
-  return url ? (
+  return url && url !== failed ? (
     <img
       className="sw-ai-composer__attachment-image"
       src={url}
       alt={file.name}
+      onError={() => setFailed(url)}
     />
-  ) : null
+  ) : (
+    <SunIcon name="image" size="md" />
+  )
 }

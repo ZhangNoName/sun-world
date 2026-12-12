@@ -21,6 +21,26 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/admin/ai/outcomes': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Get Ai Run Outcomes
+     * @description Ordinary chat outcomes over 24 hours. Use limit=0 for counts only.
+     */
+    get: operations['get_ai_run_outcomes_admin_ai_outcomes_get']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/admin/ai/providers': {
     parameters: {
       query?: never
@@ -86,6 +106,23 @@ export interface paths {
     }
     /** Admin Comments */
     get: operations['admin_comments_admin_comments_get']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/admin/comments/summary': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** Pending Comments */
+    get: operations['pending_comments_admin_comments_summary_get']
     put?: never
     post?: never
     delete?: never
@@ -235,6 +272,23 @@ export interface paths {
      * @description Return bounded metrics snapshot history for admin trend views.
      */
     get: operations['get_admin_metrics_history_admin_metrics_history_get']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/admin/publications/recent': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** Get Recent Publications */
+    get: operations['get_recent_publications_admin_publications_recent_get']
     put?: never
     post?: never
     delete?: never
@@ -445,10 +499,12 @@ export interface paths {
     get: operations['get_conversation_ai_v1_conversations__conversation_id__get']
     put?: never
     post?: never
-    delete?: never
+    /** Delete Conversation */
+    delete: operations['delete_conversation_ai_v1_conversations__conversation_id__delete']
     options?: never
     head?: never
-    patch?: never
+    /** Update Conversation */
+    patch: operations['update_conversation_ai_v1_conversations__conversation_id__patch']
     trace?: never
   }
   '/ai/v1/mcp/connections': {
@@ -555,6 +611,23 @@ export interface paths {
     patch: operations['edit_message_ai_v1_messages__message_id__patch']
     trace?: never
   }
+  '/ai/v1/messages/{message_id}/attachments/{ordinal}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** Download Attachment */
+    get: operations['download_attachment_ai_v1_messages__message_id__attachments__ordinal__get']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/ai/v1/messages/{message_id}/feedback': {
     parameters: {
       query?: never
@@ -565,6 +638,23 @@ export interface paths {
     get?: never
     /** Set Message Feedback */
     put: operations['set_message_feedback_ai_v1_messages__message_id__feedback_put']
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/ai/v1/metaphysics/availability': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** Get Metaphysics Availability */
+    get: operations['get_metaphysics_availability_ai_v1_metaphysics_availability_get']
+    put?: never
     post?: never
     delete?: never
     options?: never
@@ -1068,6 +1158,161 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/blogs/archived': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** Archived Articles */
+    get: operations['archived_articles_blogs_archived_get']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/blogs/drafts': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** List Drafts */
+    get: operations['list_drafts_blogs_drafts_get']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/blogs/drafts/{draft_id}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** Read Draft */
+    get: operations['read_draft_blogs_drafts__draft_id__get']
+    /** Save Draft */
+    put: operations['save_draft_blogs_drafts__draft_id__put']
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/blogs/drafts/{draft_id}/publish': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /** Publish Draft */
+    post: operations['publish_draft_blogs_drafts__draft_id__publish_post']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/blogs/drafts/{draft_id}/schedule': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    /** Schedule Draft */
+    put: operations['schedule_draft_blogs_drafts__draft_id__schedule_put']
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/blogs/media': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** Own Images */
+    get: operations['own_images_blogs_media_get']
+    put?: never
+    /** Upload Image */
+    post: operations['upload_image_blogs_media_post']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/blogs/media/{media_id}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    post?: never
+    /** Delete Image */
+    delete: operations['delete_image_blogs_media__media_id__delete']
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/blogs/media/{media_id}/preview': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** Preview Image */
+    get: operations['preview_image_blogs_media__media_id__preview_get']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/blogs/scheduling': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** Scheduling Available */
+    get: operations['scheduling_available_blogs_scheduling_get']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/blogs/{blog_id}': {
     parameters: {
       query?: never
@@ -1089,17 +1334,25 @@ export interface paths {
     /** Update Blog */
     put: operations['update_blog_blogs__blog_id__put']
     post?: never
-    /**
-     * Delete Blog
-     * @description 删除指定 ID 的博客
-     *
-     *     Args:
-     *         blog_id (str): 博客的 ID
-     *
-     *     Returns:
-     *         dict: 包含删除成功消息的字典
-     */
+    /** Delete Blog */
     delete: operations['delete_blog_blogs__blog_id__delete']
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/blogs/{blog_id}/archive': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    /** Archive Article */
+    put: operations['archive_article_blogs__blog_id__archive_put']
+    post?: never
+    delete?: never
     options?: never
     head?: never
     patch?: never
@@ -1117,6 +1370,74 @@ export interface paths {
     put?: never
     /** Create Comment */
     post: operations['create_comment_blogs__blog_id__comments_post']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/blogs/{blog_id}/history': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** Blog History */
+    get: operations['blog_history_blogs__blog_id__history_get']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/blogs/{blog_id}/history/{revision}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** Read Blog Revision */
+    get: operations['read_blog_revision_blogs__blog_id__history__revision__get']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/blogs/{blog_id}/media/{media_id}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** Public Image */
+    get: operations['public_image_blogs__blog_id__media__media_id__get']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/blogs/{blog_id}/views': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /** Record Blog View */
+    post: operations['record_blog_view_blogs__blog_id__views_post']
     delete?: never
     options?: never
     head?: never
@@ -1485,10 +1806,60 @@ export interface components {
        */
       generated_at: string
       /**
+       * Request Samples
+       * @description Requests for this process since start. Latency uses at most 200.
+       */
+      request_samples: number
+      /**
+       * Vital Samples
+       * @description Web Vital observations for this process since start.
+       */
+      vital_samples: number
+      /**
        * Warning Count
        * @description Active warning alerts.
        */
       warning_count: number
+    }
+    /** AdminComment */
+    AdminComment: {
+      /** Archived */
+      archived: boolean
+      /** Article Available */
+      article_available: boolean
+      /** Article Title */
+      article_title: string
+      /** Author Name */
+      author_name: string
+      /** Blog Id */
+      blog_id: number
+      /** Content */
+      content: string
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string
+      /** Id */
+      id: number
+      /** Review Version */
+      review_version: number
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: 'pending' | 'approved' | 'rejected'
+    }
+    /** AdminCommentPage */
+    AdminCommentPage: {
+      /** Items */
+      items: components['schemas']['AdminComment'][]
+      /** Page */
+      page: number
+      /** Page Size */
+      page_size: number
+      /** Total */
+      total: number
     }
     /** AdminLogEvent */
     AdminLogEvent: {
@@ -1549,6 +1920,22 @@ export interface components {
       /** Retained File Count */
       retained_file_count: number
     }
+    /** AiAttachmentInfo */
+    AiAttachmentInfo: {
+      /** Filename */
+      filename: string
+      /** Media Type */
+      media_type: string
+      /** Size */
+      size: number
+    }
+    /** AiAttachmentUpload */
+    AiAttachmentUpload: {
+      /** Data Base64 */
+      data_base64: string
+      /** Filename */
+      filename: string
+    }
     /** AiChartBlock */
     AiChartBlock: {
       /** Option */
@@ -1565,15 +1952,26 @@ export interface components {
     }
     /** AiConversation */
     AiConversation: {
+      /** Archived */
+      archived?: boolean | null
       /**
        * Created At
        * Format: date-time
        */
       created_at?: string
+      /**
+       * History Pending
+       * @description True when the snapshot may precede an in-flight conversation write.
+       */
+      history_pending?: boolean | null
+      /** History Revision */
+      history_revision?: number | null
       /** Id */
       id: string
       /** Messages */
       messages?: components['schemas']['AiMessage'][]
+      /** Next Before */
+      next_before?: number | null
       /** Title */
       title: string
       /**
@@ -1582,13 +1980,26 @@ export interface components {
        */
       updated_at?: string
     }
+    /** AiConversationChange */
+    AiConversationChange: {
+      /** Archived */
+      archived?: boolean | null
+      /** Expected Revision */
+      expected_revision: number
+      /** Title */
+      title?: string | null
+    }
     /** AiConversationSummary */
     AiConversationSummary: {
+      /** Archived */
+      archived?: boolean | null
       /**
        * Created At
        * Format: date-time
        */
       created_at?: string
+      /** History Revision */
+      history_revision?: number | null
       /** Id */
       id: string
       /** Title */
@@ -1768,6 +2179,8 @@ export interface components {
     }
     /** AiMessage */
     AiMessage: {
+      /** Attachments */
+      attachments?: components['schemas']['AiAttachmentInfo'][]
       /** Blocks */
       blocks: (
         | components['schemas']['AiTextBlock']
@@ -1891,6 +2304,8 @@ export interface components {
        * @default 0
        */
       sort_order: number
+      /** Supports Images */
+      supports_images?: boolean
       /**
        * Updated At
        * Format: date-time
@@ -1935,6 +2350,8 @@ export interface components {
        * @default 0
        */
       sort_order: number
+      /** Supports Images */
+      supports_images?: boolean
     }
     /** AiProviderDescriptor */
     AiProviderDescriptor: {
@@ -1951,6 +2368,8 @@ export interface components {
       is_default: boolean
       /** Name */
       name: string
+      /** Supports Images */
+      supports_images?: boolean
     }
     /** AiProviderProfile */
     AiProviderProfile: {
@@ -1975,6 +2394,8 @@ export interface components {
       name: string
       /** Provider */
       provider: string
+      /** Supports Images */
+      supports_images?: boolean
       /**
        * Updated At
        * Format: date-time
@@ -2000,6 +2421,8 @@ export interface components {
       name: string
       /** Provider */
       provider: string
+      /** Supports Images */
+      supports_images?: boolean
     }
     /** AiRecordBlock */
     AiRecordBlock: {
@@ -2018,6 +2441,26 @@ export interface components {
        * @enum {string}
        */
       type: 'record'
+    }
+    /** AiRunFailure */
+    AiRunFailure: {
+      /**
+       * Code
+       * @enum {string}
+       */
+      code:
+        | 'AI_PROVIDER_FAILED'
+        | 'AI_STORAGE_UNAVAILABLE'
+        | 'AI_INVALID_REQUEST'
+        | 'AI_INTERNAL_ERROR'
+      /** Duration Ms */
+      duration_ms: number
+      /** Finished At */
+      finished_at: string
+      /** Request Id */
+      request_id: string | null
+      /** Run Id */
+      run_id: string
     }
     /** AiRunMetricsSnapshot */
     AiRunMetricsSnapshot: {
@@ -2038,10 +2481,46 @@ export interface components {
       /** Started At */
       started_at: string
     }
+    /** AiRunOutcomes */
+    AiRunOutcomes: {
+      /** Cancelled */
+      cancelled: number
+      /** Completed */
+      completed: number
+      /** Ended At */
+      ended_at: string
+      /** Failed */
+      failed: number
+      /** Failures */
+      failures: components['schemas']['AiRunFailure'][]
+      /**
+       * Incomplete
+       * @default false
+       */
+      incomplete: boolean
+      /** Input Tokens */
+      input_tokens: number | null
+      /** Next Cursor */
+      next_cursor: string | null
+      /** Output Tokens */
+      output_tokens: number | null
+      /** Started At */
+      started_at: string
+      /** Unknown Usage */
+      unknown_usage: number
+    }
     /** AiRunRequest */
     AiRunRequest: {
+      /** Attachments */
+      attachments?: components['schemas']['AiAttachmentUpload'][]
+      /** Client Reply Id */
+      client_reply_id?: string | null
+      /** Client Turn Id */
+      client_turn_id?: string | null
       /** Conversation Id */
       conversation_id?: string | null
+      /** Expected History Revision */
+      expected_history_revision?: number | null
       /** Message */
       message: string
       /** Model Id */
@@ -2163,11 +2642,27 @@ export interface components {
       /** Msg */
       msg: string
     }
+    /** ApiResponse[AdminCommentPage] */
+    ApiResponse_AdminCommentPage_: {
+      /** Code */
+      code: number | string
+      data?: components['schemas']['AdminCommentPage'] | null
+      /** Msg */
+      msg: string
+    }
     /** ApiResponse[AdminLogSnapshot] */
     ApiResponse_AdminLogSnapshot_: {
       /** Code */
       code: number | string
       data?: components['schemas']['AdminLogSnapshot'] | null
+      /** Msg */
+      msg: string
+    }
+    /** ApiResponse[AiConversationSummary] */
+    ApiResponse_AiConversationSummary_: {
+      /** Code */
+      code: number | string
+      data?: components['schemas']['AiConversationSummary'] | null
       /** Msg */
       msg: string
     }
@@ -2243,11 +2738,27 @@ export interface components {
       /** Msg */
       msg: string
     }
+    /** ApiResponse[AiRunOutcomes] */
+    ApiResponse_AiRunOutcomes_: {
+      /** Code */
+      code: number | string
+      data?: components['schemas']['AiRunOutcomes'] | null
+      /** Msg */
+      msg: string
+    }
     /** ApiResponse[AiSkill] */
     ApiResponse_AiSkill_: {
       /** Code */
       code: number | string
       data?: components['schemas']['AiSkill'] | null
+      /** Msg */
+      msg: string
+    }
+    /** ApiResponse[ArticleMedia] */
+    ApiResponse_ArticleMedia_: {
+      /** Code */
+      code: number | string
+      data?: components['schemas']['ArticleMedia'] | null
       /** Msg */
       msg: string
     }
@@ -2280,6 +2791,14 @@ export interface components {
       /** Code */
       code: number | string
       data?: components['schemas']['BlogDetail'] | null
+      /** Msg */
+      msg: string
+    }
+    /** ApiResponse[BlogHistoryDetail] */
+    ApiResponse_BlogHistoryDetail_: {
+      /** Code */
+      code: number | string
+      data?: components['schemas']['BlogHistoryDetail'] | null
       /** Msg */
       msg: string
     }
@@ -2363,6 +2882,22 @@ export interface components {
       /** Msg */
       msg: string
     }
+    /** ApiResponse[DraftDetail] */
+    ApiResponse_DraftDetail_: {
+      /** Code */
+      code: number | string
+      data?: components['schemas']['DraftDetail'] | null
+      /** Msg */
+      msg: string
+    }
+    /** ApiResponse[DraftReceipt] */
+    ApiResponse_DraftReceipt_: {
+      /** Code */
+      code: number | string
+      data?: components['schemas']['DraftReceipt'] | null
+      /** Msg */
+      msg: string
+    }
     /** ApiResponse[IdentitySession] */
     ApiResponse_IdentitySession_: {
       /** Code */
@@ -2419,6 +2954,22 @@ export interface components {
       /** Code */
       code: number | string
       data?: components['schemas']['OAuthStart'] | null
+      /** Msg */
+      msg: string
+    }
+    /** ApiResponse[PendingCommentSummary] */
+    ApiResponse_PendingCommentSummary_: {
+      /** Code */
+      code: number | string
+      data?: components['schemas']['PendingCommentSummary'] | null
+      /** Msg */
+      msg: string
+    }
+    /** ApiResponse[RecentPublications] */
+    ApiResponse_RecentPublications_: {
+      /** Code */
+      code: number | string
+      data?: components['schemas']['RecentPublications'] | null
       /** Msg */
       msg: string
     }
@@ -2559,6 +3110,15 @@ export interface components {
       /** Msg */
       msg: string
     }
+    /** ApiResponse[list[ArticleMedia]] */
+    ApiResponse_list_ArticleMedia__: {
+      /** Code */
+      code: number | string
+      /** Data */
+      data?: components['schemas']['ArticleMedia'][] | null
+      /** Msg */
+      msg: string
+    }
     /** ApiResponse[list[AuthMethodDescriptor]] */
     ApiResponse_list_AuthMethodDescriptor__: {
       /** Code */
@@ -2568,12 +3128,30 @@ export interface components {
       /** Msg */
       msg: string
     }
+    /** ApiResponse[list[BlogHistoryItem]] */
+    ApiResponse_list_BlogHistoryItem__: {
+      /** Code */
+      code: number | string
+      /** Data */
+      data?: components['schemas']['BlogHistoryItem'][] | null
+      /** Msg */
+      msg: string
+    }
     /** ApiResponse[list[DictionaryItemPublic]] */
     ApiResponse_list_DictionaryItemPublic__: {
       /** Code */
       code: number | string
       /** Data */
       data?: components['schemas']['DictionaryItemPublic'][] | null
+      /** Msg */
+      msg: string
+    }
+    /** ApiResponse[list[DraftSummary]] */
+    ApiResponse_list_DraftSummary__: {
+      /** Code */
+      code: number | string
+      /** Data */
+      data?: components['schemas']['DraftSummary'][] | null
       /** Msg */
       msg: string
     }
@@ -2594,6 +3172,26 @@ export interface components {
       data?: string | null
       /** Msg */
       msg: string
+    }
+    /** ArticleMedia */
+    ArticleMedia: {
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string
+      /** Filename */
+      filename: string
+      /** In Use */
+      in_use: boolean
+      /** Media Id */
+      media_id: string
+      /** Media Type */
+      media_type: string
+      /** Published */
+      published: boolean
+      /** Size */
+      size: number
     }
     /** AuthMethodDescriptor */
     AuthMethodDescriptor: {
@@ -2628,6 +3226,13 @@ export interface components {
        */
       resource_ids?: number[]
     }
+    /** BlogArchiveChange */
+    BlogArchiveChange: {
+      /** Archived */
+      archived: boolean
+      /** Expected Revision */
+      expected_revision: number
+    }
     /** BlogBase */
     BlogBase: {
       /**
@@ -2635,6 +3240,8 @@ export interface components {
        * @description 文章摘要
        */
       abstract: string
+      /** Archived At */
+      archived_at?: string | null
       /**
        * Author
        * @description 作者
@@ -2643,7 +3250,7 @@ export interface components {
       author: string | null
       /**
        * Byte Num
-       * @description 评论次数
+       * @description Markdown 源码非空白字符数
        * @default 0
        */
       byte_num: number
@@ -2663,6 +3270,12 @@ export interface components {
        * @description 博客的唯一标识符
        */
       id?: number
+      /**
+       * Revision
+       * @description 整篇文章版本
+       * @default 0
+       */
+      revision: number
       /**
        * Tag
        * @description 标签
@@ -2737,6 +3350,11 @@ export interface components {
        */
       created_at?: string
       /**
+       * Expected Revision
+       * @description 编辑起点的整篇文章版本
+       */
+      expected_revision?: number | null
+      /**
        * Id
        * @description 博客的唯一标识符
        */
@@ -2773,6 +3391,8 @@ export interface components {
        * @description 文章摘要
        */
       abstract: string
+      /** Archived At */
+      archived_at?: string | null
       /**
        * Author
        * @description 作者
@@ -2781,7 +3401,7 @@ export interface components {
       author: string | null
       /**
        * Byte Num
-       * @description 评论次数
+       * @description Markdown 源码非空白字符数
        * @default 0
        */
       byte_num: number
@@ -2813,6 +3433,12 @@ export interface components {
        */
       id?: number
       /**
+       * Revision
+       * @description 整篇文章版本
+       * @default 0
+       */
+      revision: number
+      /**
        * Tag
        * @description 标签
        */
@@ -2834,6 +3460,37 @@ export interface components {
        * @default 0
        */
       view_num: number
+    }
+    /** BlogHistoryDetail */
+    BlogHistoryDetail: {
+      /** Author */
+      author: string | null
+      /** Current Revision */
+      current_revision: number
+      document: components['schemas']['DraftDocument']
+      /** Revision */
+      revision: number
+      /** Title */
+      title: string
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string
+    }
+    /** BlogHistoryItem */
+    BlogHistoryItem: {
+      /** Author */
+      author: string | null
+      /** Revision */
+      revision: number
+      /** Title */
+      title: string
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string
     }
     /** BlogPage */
     BlogPage: {
@@ -2936,6 +3593,11 @@ export interface components {
        */
       total_view_num: number
     }
+    /** Body_upload_image_blogs_media_post */
+    Body_upload_image_blogs_media_post: {
+      /** File */
+      file: string
+    }
     /** Body_upload_image_file_image_upload_post */
     Body_upload_image_file_image_upload_post: {
       /** File */
@@ -3017,6 +3679,8 @@ export interface components {
     }
     /** CommentReview */
     CommentReview: {
+      /** Expected Review Version */
+      expected_review_version?: number | null
       /**
        * Status
        * @enum {string}
@@ -3177,6 +3841,187 @@ export interface components {
       is_enabled: boolean
       /** Name */
       name: string
+    }
+    /** DraftDetail */
+    DraftDetail: {
+      /** Base Revision */
+      base_revision: number | null
+      /** Blog Id */
+      blog_id: number | null
+      document: components['schemas']['DraftDocument']
+      /** Draft Id */
+      draft_id: string
+      /** Next Attempt At */
+      next_attempt_at?: string | null
+      /**
+       * Publication State
+       * @default unpublished
+       * @enum {string}
+       */
+      publication_state:
+        | 'unpublished'
+        | 'current'
+        | 'changed'
+        | 'archived'
+        | 'deleted'
+      /** Published Revision */
+      published_revision: number
+      /** Revision */
+      revision: number
+      /**
+       * Schedule Attempts
+       * @default 0
+       */
+      schedule_attempts: number
+      /** Schedule Error */
+      schedule_error?:
+        | ('conflict' | 'unavailable' | 'invalid' | 'permission' | 'storage')
+        | null
+      /** Scheduled At */
+      scheduled_at?: string | null
+      /** Title */
+      title: string
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string
+    }
+    /** DraftDocument */
+    DraftDocument: {
+      /** Abstract */
+      abstract: string
+      /** Author */
+      author: string
+      /** Category */
+      category: number | null
+      /** Content */
+      content: string
+      /** New Category */
+      new_category?: string | null
+      /** New Tags */
+      new_tags?: string[]
+      /** Tag */
+      tag: number[]
+      /** Title */
+      title: string
+    }
+    /** DraftPublish */
+    DraftPublish: {
+      /** Expected Revision */
+      expected_revision: number
+    }
+    /** DraftReceipt */
+    DraftReceipt: {
+      /** Base Revision */
+      base_revision: number | null
+      /** Blog Id */
+      blog_id: number | null
+      /** Category */
+      category: number
+      /** Draft Id */
+      draft_id: string
+      /** Next Attempt At */
+      next_attempt_at?: string | null
+      /**
+       * Publication State
+       * @default unpublished
+       * @enum {string}
+       */
+      publication_state:
+        | 'unpublished'
+        | 'current'
+        | 'changed'
+        | 'archived'
+        | 'deleted'
+      /** Published Revision */
+      published_revision: number
+      /** Revision */
+      revision: number
+      /**
+       * Schedule Attempts
+       * @default 0
+       */
+      schedule_attempts: number
+      /** Schedule Error */
+      schedule_error?:
+        | ('conflict' | 'unavailable' | 'invalid' | 'permission' | 'storage')
+        | null
+      /** Scheduled At */
+      scheduled_at?: string | null
+      /** Tag */
+      tag: number[]
+      /** Title */
+      title: string
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string
+    }
+    /** DraftSave */
+    DraftSave: {
+      /** Base Revision */
+      base_revision: number | null
+      /** Blog Id */
+      blog_id: number | null
+      document: components['schemas']['DraftDocument']
+      /** Expected Revision */
+      expected_revision: number
+    }
+    /** DraftSchedule */
+    DraftSchedule: {
+      /** Expected Revision */
+      expected_revision: number
+      /**
+       * Scheduled At
+       * @description 带时区的发布时间，明确传 null 表示取消
+       */
+      scheduled_at: string | null
+    }
+    /** DraftSummary */
+    DraftSummary: {
+      /** Base Revision */
+      base_revision: number | null
+      /** Blog Id */
+      blog_id: number | null
+      /** Draft Id */
+      draft_id: string
+      /** Next Attempt At */
+      next_attempt_at?: string | null
+      /**
+       * Publication State
+       * @default unpublished
+       * @enum {string}
+       */
+      publication_state:
+        | 'unpublished'
+        | 'current'
+        | 'changed'
+        | 'archived'
+        | 'deleted'
+      /** Published Revision */
+      published_revision: number
+      /** Revision */
+      revision: number
+      /**
+       * Schedule Attempts
+       * @default 0
+       */
+      schedule_attempts: number
+      /** Schedule Error */
+      schedule_error?:
+        | ('conflict' | 'unavailable' | 'invalid' | 'permission' | 'storage')
+        | null
+      /** Scheduled At */
+      scheduled_at?: string | null
+      /** Title */
+      title: string
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string
     }
     /** HTTPValidationError */
     HTTPValidationError: {
@@ -3368,6 +4213,15 @@ export interface components {
        */
       provider: 'google' | 'qq' | 'wechat'
     }
+    /** PendingCommentSummary */
+    PendingCommentSummary: {
+      /** Archived Count */
+      archived_count: number
+      /** Oldest At */
+      oldest_at: string | null
+      /** Pending Count */
+      pending_count: number
+    }
     /** ReadinessSnapshot */
     ReadinessSnapshot: {
       /** Checks */
@@ -3384,6 +4238,28 @@ export interface components {
        * @enum {string}
        */
       status: 'ready' | 'not_ready'
+    }
+    /** RecentPublication */
+    RecentPublication: {
+      /** Author */
+      author: string | null
+      /**
+       * Created At
+       * Format: date-time
+       * @description First publication in the blog database's wall clock
+       */
+      created_at: string
+      /** Id */
+      id: number
+      /** Title */
+      title: string
+    }
+    /** RecentPublications */
+    RecentPublications: {
+      /** Items */
+      items: components['schemas']['RecentPublication'][]
+      /** Next Cursor */
+      next_cursor: string | null
     }
     /** RegisterModel */
     RegisterModel: {
@@ -3442,9 +4318,14 @@ export interface components {
     }
     /** ResetPasswordModel */
     ResetPasswordModel: {
+      /** Code */
+      code: string
       /** New Password */
       new_password: string
-      /** Token */
+      /**
+       * Token
+       * @description 本次找回请求的 challenge_id
+       */
       token: string
     }
     /** ResetPasswordRequest */
@@ -3978,6 +4859,38 @@ export interface operations {
       }
     }
   }
+  get_ai_run_outcomes_admin_ai_outcomes_get: {
+    parameters: {
+      query?: {
+        cursor?: string | null
+        limit?: number
+      }
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ApiResponse_AiRunOutcomes_']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
   list_admin_ai_providers_admin_ai_providers_get: {
     parameters: {
       query?: never
@@ -4136,7 +5049,7 @@ export interface operations {
           [name: string]: unknown
         }
         content: {
-          'application/json': components['schemas']['ApiResponse_CommentPage_']
+          'application/json': components['schemas']['ApiResponse_AdminCommentPage_']
         }
       }
       /** @description Validation Error */
@@ -4146,6 +5059,26 @@ export interface operations {
         }
         content: {
           'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  pending_comments_admin_comments_summary_get: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ApiResponse_PendingCommentSummary_']
         }
       }
     }
@@ -4541,6 +5474,37 @@ export interface operations {
       }
     }
   }
+  get_recent_publications_admin_publications_recent_get: {
+    parameters: {
+      query?: {
+        cursor?: string | null
+      }
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ApiResponse_RecentPublications_']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
   get_admin_telemetry_admin_telemetry_get: {
     parameters: {
       query?: never
@@ -4841,7 +5805,14 @@ export interface operations {
   }
   list_conversations_ai_v1_conversations_get: {
     parameters: {
-      query?: never
+      query?: {
+        archived?: boolean
+        order?: 'asc' | 'desc'
+        q?: string
+        limit?: number | null
+        cursor_time?: string | null
+        cursor_id?: string | null
+      }
       header?: never
       path?: never
       cookie?: never
@@ -4855,6 +5826,15 @@ export interface operations {
         }
         content: {
           'application/json': components['schemas']['ApiResponse_list_AiConversationSummary__']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
         }
       }
     }
@@ -4881,7 +5861,11 @@ export interface operations {
   }
   get_conversation_ai_v1_conversations__conversation_id__get: {
     parameters: {
-      query?: never
+      query?: {
+        limit?: number | null
+        before?: number | null
+        revision?: number | null
+      }
       header?: never
       path: {
         conversation_id: string
@@ -4897,6 +5881,74 @@ export interface operations {
         }
         content: {
           'application/json': components['schemas']['ApiResponse_AiConversation_']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  delete_conversation_ai_v1_conversations__conversation_id__delete: {
+    parameters: {
+      query: {
+        expected_revision: number
+      }
+      header?: never
+      path: {
+        conversation_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ApiResponse_NoneType_']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  update_conversation_ai_v1_conversations__conversation_id__patch: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        conversation_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['AiConversationChange']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ApiResponse_AiConversationSummary_']
         }
       }
       /** @description Validation Error */
@@ -5162,6 +6214,36 @@ export interface operations {
       }
     }
   }
+  download_attachment_ai_v1_messages__message_id__attachments__ordinal__get: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        message_id: string
+        ordinal: number
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
   set_message_feedback_ai_v1_messages__message_id__feedback_put: {
     parameters: {
       query?: never
@@ -5193,6 +6275,26 @@ export interface operations {
         }
         content: {
           'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  get_metaphysics_availability_ai_v1_metaphysics_availability_get: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ApiResponse_bool_']
         }
       }
     }
@@ -5965,7 +7067,7 @@ export interface operations {
           [name: string]: unknown
         }
         content: {
-          'application/json': components['schemas']['ApiResponse_NoneType_']
+          'application/json': components['schemas']['ApiResponse_VerificationChallenge_']
         }
       }
       /** @description Validation Error */
@@ -6131,6 +7233,8 @@ export interface operations {
         page?: number
         pageSize?: number
         keyword?: string | null
+        categoryId?: number | null
+        tagId?: number | null
         sortBy?: 'created_at' | 'updated_at' | 'view_num'
         sortOrder?: 'asc' | 'desc'
       }
@@ -6189,6 +7293,356 @@ export interface operations {
         }
         content: {
           'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  archived_articles_blogs_archived_get: {
+    parameters: {
+      query?: {
+        page?: number
+        pageSize?: number
+        keyword?: string | null
+        categoryId?: number | null
+        tagId?: number | null
+        sortBy?: 'created_at' | 'updated_at' | 'view_num' | 'archived_at'
+        sortOrder?: 'asc' | 'desc'
+      }
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ApiResponse_BlogPage_']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  list_drafts_blogs_drafts_get: {
+    parameters: {
+      query?: {
+        offset?: number
+        limit?: number
+      }
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ApiResponse_list_DraftSummary__']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  read_draft_blogs_drafts__draft_id__get: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        draft_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ApiResponse_DraftDetail_']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  save_draft_blogs_drafts__draft_id__put: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        draft_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['DraftSave']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ApiResponse_DraftDetail_']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  publish_draft_blogs_drafts__draft_id__publish_post: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        draft_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['DraftPublish']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ApiResponse_DraftReceipt_']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  schedule_draft_blogs_drafts__draft_id__schedule_put: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        draft_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['DraftSchedule']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ApiResponse_DraftDetail_']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  own_images_blogs_media_get: {
+    parameters: {
+      query?: {
+        offset?: number
+        limit?: number
+      }
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ApiResponse_list_ArticleMedia__']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  upload_image_blogs_media_post: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'multipart/form-data': components['schemas']['Body_upload_image_blogs_media_post']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ApiResponse_ArticleMedia_']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  delete_image_blogs_media__media_id__delete: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        media_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ApiResponse_NoneType_']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  preview_image_blogs_media__media_id__preview_get: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        media_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  scheduling_available_blogs_scheduling_get: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ApiResponse_bool_']
         }
       }
     }
@@ -6261,14 +7715,51 @@ export interface operations {
   }
   delete_blog_blogs__blog_id__delete: {
     parameters: {
-      query?: never
+      query: {
+        expected_revision: number
+      }
       header?: never
       path: {
-        blog_id: string
+        blog_id: number
       }
       cookie?: never
     }
     requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ApiResponse_NoneType_']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  archive_article_blogs__blog_id__archive_put: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        blog_id: number
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['BlogArchiveChange']
+      }
+    }
     responses: {
       /** @description Successful Response */
       200: {
@@ -6346,6 +7837,133 @@ export interface operations {
         }
         content: {
           'application/json': components['schemas']['ApiResponse_BlogComment_']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  blog_history_blogs__blog_id__history_get: {
+    parameters: {
+      query?: {
+        before?: number | null
+        limit?: number
+      }
+      header?: never
+      path: {
+        blog_id: number
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ApiResponse_list_BlogHistoryItem__']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  read_blog_revision_blogs__blog_id__history__revision__get: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        blog_id: number
+        revision: number
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ApiResponse_BlogHistoryDetail_']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  public_image_blogs__blog_id__media__media_id__get: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        blog_id: number
+        media_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  record_blog_view_blogs__blog_id__views_post: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        blog_id: number
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ApiResponse_NoneType_']
         }
       }
       /** @description Validation Error */

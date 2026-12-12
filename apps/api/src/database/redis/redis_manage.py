@@ -350,6 +350,33 @@ class RedisManager():
             )
         )
 
+    def revoke_account_sessions(
+        self, *, user_id: str, session_ttl: int, revoked_session_key: str | None = None,
+    ) -> int:
+        """Retire every device, including the calling family when supplied by logout."""
+        self._maybe_reconnect()
+        keys = [
+            self._get_redis_key(f"user:{user_id}:access_tokens"),
+            self._get_redis_key(f"user:{user_id}:refresh_tokens"),
+            self._get_redis_key(f"user:{user_id}:session_families"),
+        ]
+        if revoked_session_key:
+            keys.append(self._get_redis_key(revoked_session_key))
+        script = """
+        local families = redis.call('HVALS', KEYS[3])
+        for _, family in ipairs(families) do
+            redis.call('SET', ARGV[2] .. family, '1', 'EX', tonumber(ARGV[1]))
+        end
+        if KEYS[4] then
+            redis.call('SET', KEYS[4], '1', 'EX', tonumber(ARGV[1]))
+        end
+        redis.call('DEL', KEYS[1], KEYS[2], KEYS[3])
+        return 1
+        """
+        return int(self.r.eval(
+            script, len(keys), *keys, max(1, int(session_ttl)), self._get_redis_key("auth:revoked_session:"),
+        ))
+
     def revoke_session_tokens(
         self,
         *,
@@ -362,6 +389,10 @@ class RedisManager():
         all_devices: bool = False,
     ) -> int:
         """Atomically tombstone and revoke one token family or every device."""
+        if all_devices:
+            return self.revoke_account_sessions(
+                user_id=user_id, session_ttl=session_ttl, revoked_session_key=revoked_session_key,
+            )
         self._maybe_reconnect()
         keys = (
             self._get_redis_key(f"user:{user_id}:access_tokens"),
@@ -370,16 +401,6 @@ class RedisManager():
             self._get_redis_key(revoked_session_key),
         )
         script = """
-        if ARGV[5] == '1' then
-            local families = redis.call('HVALS', KEYS[3])
-            for _, family in ipairs(families) do
-                redis.call('SET', ARGV[6] .. family, '1', 'EX', tonumber(ARGV[4]))
-            end
-            redis.call('SET', KEYS[4], '1', 'EX', tonumber(ARGV[4]))
-            redis.call('DEL', KEYS[1], KEYS[2], KEYS[3])
-            return 1
-        end
-
         local family = redis.call('HGET', KEYS[3], ARGV[1])
         if family and family ~= ARGV[2] then
             return 0
@@ -409,8 +430,6 @@ class RedisManager():
                 session_family_id,
                 candidate_token,
                 max(1, int(session_ttl)),
-                "1" if all_devices else "0",
-                self._get_redis_key("auth:revoked_session:"),
             )
         )
 
@@ -502,7 +521,7 @@ class RedisManager():
             local window = tonumber(ARGV[offset + 2])
             local count = tonumber(redis.call('GET', KEYS[index]) or '0')
             local ttl = redis.call('TTL', KEYS[index])
-            if count > 0 and ttl < 1 then
+            if count > 0 and ttl == -1 then
                 redis.call('EXPIRE', KEYS[index], window)
                 ttl = window
             end
@@ -576,7 +595,7 @@ class RedisManager():
             local window = tonumber(ARGV[argument_index + 1])
             local count = tonumber(redis.call('GET', KEYS[key_index]) or '0')
             local ttl = redis.call('TTL', KEYS[key_index])
-            if count > 0 and ttl < 1 then
+            if count > 0 and ttl == -1 then
                 redis.call('EXPIRE', KEYS[key_index], window)
                 ttl = window
             end

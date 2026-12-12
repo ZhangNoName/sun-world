@@ -180,11 +180,25 @@ AiRole = Literal["user", "assistant", "system", "tool"]
 AiMessageStatus = Literal["pending", "streaming", "completed", "interrupted", "failed"]
 
 
+class AiAttachmentUpload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    filename: str = Field(min_length=1, max_length=160)
+    data_base64: str = Field(min_length=4, max_length=2_796_204, repr=False)
+
+
+class AiAttachmentInfo(BaseModel):
+    filename: str
+    media_type: str
+    size: int
+
+
 class AiMessage(BaseModel):
     id: str
     conversation_id: str
     role: AiRole
     blocks: list[AiContentBlock]
+    attachments: list[AiAttachmentInfo] = Field(default_factory=list, exclude_if=lambda value: not value)
     sequence: int = Field(ge=1)
     status: AiMessageStatus = "completed"
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
@@ -192,14 +206,49 @@ class AiMessage(BaseModel):
     feedback: Literal["like", "dislike"] | None = None
 
 
+class AiHistoryQuery(BaseModel):
+    archived: bool = False
+    order: Literal["asc", "desc"] = "desc"
+    q: str = Field(default="", max_length=500)
+    limit: int | None = Field(default=None, ge=1, le=100)
+    cursor_time: datetime | None = None
+    cursor_id: str | None = Field(default=None, min_length=1, max_length=64)
+
+    @model_validator(mode="after")
+    def validate_cursor(self):
+        if (self.cursor_time is None) != (self.cursor_id is None):
+            raise ValueError("Both cursor_time and cursor_id are required to continue a page")
+        return self
+
+
+class AiConversationChange(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    expected_revision: int = Field(ge=0)
+    title: str | None = Field(default=None, min_length=1, max_length=128)
+    archived: bool | None = None
+
+    @model_validator(mode="after")
+    def validate_action(self):
+        if (self.title is None) == (self.archived is None):
+            raise ValueError("Change exactly one of title or archived")
+        return self
+
+
 class AiConversationSummary(BaseModel):
     id: str
     title: str
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    history_revision: int | None = Field(default=None, ge=0, exclude_if=lambda value: value is None)
+    archived: bool | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class AiConversation(AiConversationSummary):
+    next_before: int | None = Field(default=None, ge=1, exclude_if=lambda value: value is None)
+    history_pending: bool | None = Field(
+        default=None, exclude_if=lambda value: value is None,
+        description="True when the snapshot may precede an in-flight conversation write.",
+    )
     messages: list[AiMessage] = Field(default_factory=list)
 
 
@@ -212,6 +261,7 @@ class AiProviderDescriptor(BaseModel):
     name: str
     default_base_url: str | None = None
     default_model: str | None = None
+    supports_images: bool = Field(default_factory=bool)
     is_default: bool = False
 
 
@@ -281,6 +331,7 @@ class AiProviderProfileInput(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     base_url: str = Field(min_length=1, max_length=2048)
     model: str = Field(min_length=1, max_length=200)
+    supports_images: bool = Field(default_factory=bool)
     api_key: str | None = Field(default=None, min_length=1, max_length=4096)
     is_default: bool = False
 
@@ -299,6 +350,7 @@ class AiProviderProfile(BaseModel):
     name: str
     base_url: str
     model: str
+    supports_images: bool = Field(default_factory=bool)
     is_default: bool
     has_api_key: bool
     api_key_hint: str | None = None
@@ -396,6 +448,7 @@ class AiRunRequest(BaseModel):
 
     conversation_id: str | None = None
     message: str = Field(min_length=1, max_length=20_000)
+    attachments: list[AiAttachmentUpload] = Field(default_factory=list, max_length=3, repr=False)
     provider_profile_id: str | None = None
     model_id: str | None = Field(
         default=None,
@@ -404,6 +457,9 @@ class AiRunRequest(BaseModel):
         pattern=r"^[a-z0-9]+(?:[-_][a-z0-9]+)*$",
     )
     parent_message_id: str | None = None
+    client_reply_id: str | None = Field(default=None, pattern=r"^msg_[0-9a-f]{32}$", max_length=36)
+    client_turn_id: str | None = Field(default=None, pattern=r"^msg_[0-9a-f]{32}$", max_length=36)
+    expected_history_revision: int | None = Field(default=None, ge=0)
     reasoning_effort: AiReasoningEffort | None = None
     persona_id: str | None = Field(default=None, min_length=1, max_length=64)
     skill_ids: list[str] = Field(default_factory=list, max_length=AI_MAX_SELECTED_SKILLS)
@@ -418,6 +474,16 @@ class AiRunRequest(BaseModel):
 
     @model_validator(mode="after")
     def validate_provider_selection(self):
+        if self.attachments and self.parent_message_id:
+            raise ValueError("修改提问时会使用原附件，换文件请另发一条消息")
+        if self.attachments and not (self.model_id or self.provider_profile_id):
+            raise ValueError("发送附件前请明确选择模型")
+        if self.client_turn_id and self.parent_message_id:
+            raise ValueError("client_turn_id is only valid for ordinary sends")
+        if self.expected_history_revision is not None and not self.parent_message_id:
+            raise ValueError("expected_history_revision requires an edit target")
+        if self.client_reply_id and not self.parent_message_id:
+            raise ValueError("client_reply_id requires an edit target")
         if self.provider_profile_id is not None and self.model_id is not None:
             raise ValueError(
                 "provider_profile_id and model_id cannot be used together"

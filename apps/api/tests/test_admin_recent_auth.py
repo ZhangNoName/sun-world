@@ -268,7 +268,7 @@ class RecentPolicyInventoryTests(unittest.TestCase):
         spec.loader.exec_module(module)
         return module
 
-    def test_actual_schema_composition_has_exact_old_40_and_new_9(self):
+    def test_actual_schema_composition_has_exact_44_and_recent_9(self):
         self.assertEqual(len(ADMIN_STEP_UP_OPERATIONS), 9)
         original_app_module = sys.modules.get('app_instance')
         # The schema exporter installs process-wide import stubs. Its actual
@@ -278,7 +278,7 @@ class RecentPolicyInventoryTests(unittest.TestCase):
             cwd=ROOT, capture_output=True, text=True, timeout=30,
         )
         self.assertEqual(completed.returncode, 0)
-        self.assertIn('40 guarded HTTP operations and 9 recent-authentication writes', completed.stdout)
+        self.assertIn('57 guarded HTTP operations and 9 recent-authentication writes', completed.stdout)
         self.assertIs(sys.modules.get('app_instance'), original_app_module)
 
     def test_recent_inventory_rejects_missing_extra_duplicate_and_dynamic_shadow(self):

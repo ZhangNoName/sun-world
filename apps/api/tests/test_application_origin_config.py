@@ -2,6 +2,7 @@ import os
 import sys
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 
@@ -12,6 +13,26 @@ if str(API_ROOT) not in sys.path:
 
 
 class ApplicationOriginConfigTests(unittest.TestCase):
+    def test_login_returns_to_blog_without_changing_api_callbacks_or_local_origins(self):
+        from app_instance import Application
+
+        for runtime, overrides, web, api in (
+            ("production", {}, "https://blog.sunworld.site", "https://api.sunworld.site"),
+            ("local", {}, "http://localhost:3030", "http://localhost:8000"),
+            ("production", {"AUTH_PUBLIC_WEB_ORIGIN": "https://preview.example"},
+             "https://preview.example", "https://api.sunworld.site"),
+        ):
+            environment = {"ENV": "local", "BLOG_RUNTIME_ENV": runtime, **overrides}
+            with self.subTest(web=web), patch.dict(os.environ, environment, clear=True):
+                app = Application()
+                app.auth = SimpleNamespace(secret_key="test-only")
+                app.mysql = app.redis = None
+                app._Application__init_identity_service()
+                self.assertEqual(app.identity_service.public_web_origin, web)
+                self.assertEqual(
+                    app.identity_service.callback_uri("qq"), f"{api}/auth/oauth/qq/callback"
+                )
+
     def test_runtime_mode_is_independent_from_yaml_config_profile(self):
         from src.core.runtime_env import get_runtime_environment
 
@@ -79,6 +100,7 @@ class ApplicationOriginConfigTests(unittest.TestCase):
         self.assertEqual(
             origins,
             [
+                "https://blog.sunworld.site",
                 "https://sunworld.site",
                 "https://www.sunworld.site",
                 "https://api.sunworld.site",
@@ -86,6 +108,29 @@ class ApplicationOriginConfigTests(unittest.TestCase):
         )
         self.assertNotIn("https://zsf.shopping", origins)
         self.assertNotIn("https://www.zsf.shopping", origins)
+
+    def test_blog_origin_reads_and_writes_with_production_middleware(self):
+        from fastapi import Cookie
+        from fastapi.testclient import TestClient
+        from app_instance import Application
+
+        with patch.dict(os.environ, {"BLOG_RUNTIME_ENV": "production"}, clear=True):
+            app = Application()
+
+        @app.get("/probe")
+        def read():
+            return {"public": True}
+
+        @app.post("/probe")
+        def write(access_token: str = Cookie()):
+            return {"session": access_token == "test-session"}
+
+        with TestClient(app) as client:
+            origin = {"Origin": "https://blog.sunworld.site"}
+            self.assertEqual(client.get("/probe", headers=origin).headers["access-control-allow-origin"], origin["Origin"])
+            client.cookies.set("access_token", "test-session")
+            self.assertEqual(client.post("/probe", headers=origin).json(), {"session": True})
+            self.assertEqual(client.post("/probe", headers={"Origin": "https://untrusted.invalid"}).status_code, 403)
 
     def test_explicit_csrf_allowlist_does_not_inherit_cors_origins(self):
         from app_instance import Application
@@ -174,6 +219,10 @@ class DeploymentRuntimeModeTests(unittest.TestCase):
             workflow[api_environment:candidate_container],
         )
         self.assertIn(
+            "-e AUTH_PUBLIC_WEB_ORIGIN=https://blog.sunworld.site\n",
+            workflow[api_environment:candidate_container].split(")", 1)[0],
+        )
+        self.assertIn(
             '"${API_ENV[@]}"',
             workflow[candidate_container:production_container],
         )
@@ -188,12 +237,12 @@ class DeploymentRuntimeModeTests(unittest.TestCase):
         ).read_text(encoding="utf-8")
 
         self.assertIn(
-            'API_CORS_ORIGINS="https://sunworld.site,https://www.sunworld.site,'
+            'API_CORS_ORIGINS="https://blog.sunworld.site,https://sunworld.site,https://www.sunworld.site,'
             'https://zsf.shopping,https://www.zsf.shopping"',
             workflow,
         )
         self.assertIn(
-            'API_CSRF_ALLOWED_ORIGINS="https://sunworld.site,'
+            'API_CSRF_ALLOWED_ORIGINS="https://blog.sunworld.site,https://sunworld.site,'
             'https://www.sunworld.site,https://api.sunworld.site"',
             workflow,
         )

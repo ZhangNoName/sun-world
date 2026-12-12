@@ -6,10 +6,15 @@ import { ImageAttachmentPreview } from './ImageAttachmentPreview'
 
 interface AttachmentListProps {
   files: File[]
+  disabled?: boolean
   onRemove(index: number): void
 }
 
-export function AttachmentList({ files, onRemove }: AttachmentListProps) {
+export function AttachmentList({
+  files,
+  disabled,
+  onRemove,
+}: AttachmentListProps) {
   if (!files.length) return null
   return (
     <ul className="sw-ai-composer__attachments" aria-label="附件">
@@ -32,10 +37,11 @@ export function AttachmentList({ files, onRemove }: AttachmentListProps) {
               </span>
             )}
             <span className="sw-ai-composer__attachment-copy">
-              <strong>{file.name}</strong>
+              <strong title={file.name}>{file.name}</strong>
             </span>
             <Button
               type="button"
+              disabled={disabled}
               size="icon-sm"
               variant="ghost"
               aria-label={`移除 ${file.name}`}

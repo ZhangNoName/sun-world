@@ -15,25 +15,22 @@ The backend runs as the persistent Docker container `sun-world-api` on port
 - **兼容配置 / Legacy config mount:** `/home/lighthouse/blog/blog_end/src/conf -> /app/src/conf`
 
 The legacy `blog-api.service` systemd unit is currently inactive and disabled.
-The reviewed identity cutover does not use or start it for rollback; it
-preserves and restores the existing Docker API container instead. The generic
-full deploy retains its older systemd fallback behavior until that independent
-deployment path is redesigned.
+Full and scoped deployments restore the recorded Docker container on API cutover failure.
+
+The production workflow mounts the private host directory
+`/data/sun-world-private/media` at `/data/blog/private-media` inside the API.
+Create it with mode 0700 for the API process before deployment. Back it up
+with the article database. The host serves `/data/blog/` through Nginx, so
+never place original uploads in that host directory. The container path is
+a separate bind mount in both the candidate and the persistent container.
 
 ## Production Container Cutover
 
-The GitHub Actions deploy job uses a guarded cutover:
-
-1. Build `sun-world-api:<git-sha>` on Lighthouse.
-2. Run `schema_migration --mode apply` from that image.
-3. Start `sun-world-api-candidate` on host-network port `18000`.
-4. Verify `http://127.0.0.1:18000/healthz`.
-5. Stop and disable `blog-api.service`.
-6. Start persistent `sun-world-api` on host-network port `8000`.
-7. Verify `http://127.0.0.1:8000/healthz` and
-   `https://api.sunworld.site/healthz`.
-8. If the production container health check fails, remove the container and
-   attempt to re-enable/start `blog-api.service`.
+1. Build the API image from the requested main-branch commit and apply its selected MySQL migration.
+2. Start the candidate on port 18000 with blog writes disabled. Require HTTP 200 and a JSON readiness status of `ready`. If the current or incoming frontend uses live article documents, also check the candidate document protocol.
+3. Record the running API container ID and image, rename it to `sun-world-api-identity-backup`, and stop it. A failure trap restores that same container.
+4. Start the new API on port 8000. Check local and public `/readyz`. On a joint release, also verify the public article document, visibility and sitemap routes before switching the frontend.
+5. Hold the host’s exclusive blog write lock from before starting the new production API until its rollback trap is disarmed. Creating or editing an article returns HTTP 503 with Retry-After during this interval. In full mode, keep the backup until API readiness and both blog origins pass. In the scoped identity procedure, the API cutover completes before frontend replacement.
 
 ## Compose Candidate
 
@@ -48,7 +45,7 @@ Safe validation commands:
 docker compose config
 docker compose --profile api build api
 docker compose --profile api up -d api
-curl -fsS http://127.0.0.1:18000/healthz
+curl -fsS http://127.0.0.1:18000/readyz
 ```
 
 Starting the API profile does not change Nginx routing by itself. Production
@@ -199,7 +196,7 @@ the three exact Google/QQ/WeChat callback locations from
 the API HTTPS server (never include the writable checkout directly); keep the
 protected OAuth environment QQ-only; and run the image's read-only Redis 6.2+,
 schema-plan, effective `BLOG_RUNTIME_ENV=production`, exact production API/Web
-origin, exact QQ-only registry, and QQ outbound preflights. The server checkout
+origin, exact QQ-only registry, and QQ outbound preflights. Before stopping the active API, the workflow also reads the candidate image’s chat table contract and compares it with the live schema. Missing chat columns, tables or incompatible indexes stop the cutover. Apply the candidate’s reviewed full migration through the normal full deployment procedure before retrying the scoped cutover. The server checkout
 must also be clean across staged, unstaged, and non-ignored untracked files; a matching
 `HEAD` alone is insufficient because a local Python file could shadow reviewed
 code.
@@ -287,7 +284,7 @@ The reviewed identity mode uses the same mounts but substitutes its scoped
 apply and validate pair. If the legacy backend config directory exists, the
 deploy script also mounts it into the container at `/app/src/conf` so the
 selected schema command and runtime see the same config files as the current
-production service. The following is the full-mode equivalent:
+production service. The following commands illustrate full-mode schema and candidate verification. The deployment workflow owns the subsequent cutover and rollback.
 
 ```bash
 API_MOUNTS=(
@@ -307,8 +304,8 @@ sudo docker run --rm --network host \
 API_ENV=(
   -e BLOG_RUNTIME_ENV=production
   -e BLOG_SECRET_ENV_FILE=/home/lighthouse/.config/blog_end/auth.env
-  -e BLOG_CORS_ORIGINS=https://sunworld.site,https://www.sunworld.site,https://zsf.shopping,https://www.zsf.shopping
-  -e AUTH_CSRF_ALLOWED_ORIGINS=https://sunworld.site,https://www.sunworld.site,https://api.sunworld.site
+  -e BLOG_CORS_ORIGINS=https://blog.sunworld.site,https://sunworld.site,https://www.sunworld.site,https://zsf.shopping,https://www.zsf.shopping
+  -e AUTH_CSRF_ALLOWED_ORIGINS=https://blog.sunworld.site,https://sunworld.site,https://www.sunworld.site,https://api.sunworld.site
   -e BLOG_AUDIT_LOG_DIR=/data/blog/audit-logs
 )
 
@@ -317,20 +314,11 @@ sudo docker run -d --name sun-world-api-candidate --network host \
   -e BLOG_PORT=18000 \
   "${API_MOUNTS[@]}" \
   sun-world-api:<git-sha>
-curl -fsS http://127.0.0.1:18000/healthz
+curl -fsS http://127.0.0.1:18000/readyz
 sudo docker logs --tail 120 sun-world-api-candidate
 sudo docker rm -f sun-world-api-candidate
 
-sudo systemctl stop blog-api.service || true
-sudo systemctl disable blog-api.service || true
-sudo docker rm -f sun-world-api || true
-sudo docker run -d --restart unless-stopped --name sun-world-api --network host \
-  "${API_ENV[@]}" \
-  -e BLOG_PORT=8000 \
-  "${API_MOUNTS[@]}" \
-  sun-world-api:<git-sha>
-curl -fsS http://127.0.0.1:8000/healthz
-curl -fsS https://api.sunworld.site/healthz
+
 ```
 
 Do not print the secret file contents. The `--network host` flag preserves
@@ -344,11 +332,30 @@ which has the same strict default).
 ## 验证 / Verification
 
 ```bash
-curl -fsS http://127.0.0.1:8000/healthz
-curl -fsS https://api.sunworld.site/healthz
+curl -fsS http://127.0.0.1:8000/readyz
+curl -fsS https://api.sunworld.site/readyz
 ```
 
 ## 示例文件 / Example File
 
 `blog-api.service.example` 提供了未来 monorepo 路径的服务单元示例。
 The example service unit shows the planned monorepo path.
+
+## December 2026 legacy upgrade
+
+The one-time [normalization script](20261213-legacy-staging.sql) runs on a
+restored copy of the old schema. It assumes the original column and index
+names. Run the MySQL batch client without `--force`. Stop on any error.
+Check nullability, field lengths, ID ranges, collations, duplicate role
+bindings and references first. Restore the backup into a fresh staging
+database, normalize that copy, then run the full migration and repeat its
+plan. Keep the source tables until the joint release has been verified.
+Validate row counts, existing values, foreign keys and the reverse rename
+before switching. Do not replay this script on a current installation.
+
+The raw `users.email` field is profile data. Two old accounts can retain
+the same value. Only `auth_verified_contacts` proves ownership and its
+unique index on kind and normalized value remains mandatory. Ambiguous
+raw addresses cannot be promoted automatically. Usernames remain unique.
+If a previous release already created a unique `idx_users_email`, replace
+it with a plain index on `email` in the staged copy before validating.

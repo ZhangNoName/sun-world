@@ -7,6 +7,7 @@ import type {
   ApiSuccessData,
   HttpMethod,
   MethodPath,
+  OpenApiOperation,
 } from '@sun-world/contracts'
 
 export { ApiError }
@@ -74,7 +75,11 @@ export function apiDelete<Path extends MethodPath<'delete'>>(
 
 export function apiPost<Path extends MethodPath<'post'>>(
   path: Path,
-  body?: ApiRequestBody<Path, 'post'>,
+  body?: OpenApiOperation<Path, 'post'> extends {
+    requestBody: { content: { 'multipart/form-data': unknown } }
+  }
+    ? FormData
+    : ApiRequestBody<Path, 'post'>,
   options?: TypedRequestOptions<Path, 'post'>
 ): Promise<ApiSuccessData<Path, 'post'>> {
   return legacyRequest.post<ApiSuccessData<Path, 'post'>>(

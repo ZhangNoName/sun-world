@@ -1,8 +1,3 @@
 @import './base.css';
 @import '../components/toast/toast.css';
-@import '../patterns/chat-composer/chat-composer.css';
-@import '../patterns/chat-shell/chat-shell.css';
-@import '../patterns/date-picker/date-picker.css';
-@import '../patterns/list/list.css';
-@import '../patterns/pagination/pagination.css';
 @import '../patterns/theme-provider/theme-provider.css';

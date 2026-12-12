@@ -1,11 +1,13 @@
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 
 from app_instance import app
 from src.core.admin_alerts import get_admin_alerts_snapshot
+from src.modules.blog.public import InvalidPublicationCursor, recent_publications
+from src.type.blog_type import RecentPublications
 from src.modules.ai.public import (
-    AiRunMetricsSnapshot, get_ai_run_metrics_snapshot,
+    AiRunMetricsSnapshot, AiRunOutcomes, get_ai_run_metrics_snapshot,
     AiDomainError, AiProviderCatalog, AiProviderCatalogInput, AiService,
 )
 from src.core.audit_log import get_audit_log_snapshot
@@ -24,6 +26,24 @@ from src.type.telemetry_type import RumMetricsSnapshot
 from src.type.user_type import User
 
 router = APIRouter(prefix="/admin", tags=["admin"])
+
+
+@router.get("/publications/recent", response_model=ApiResponse[RecentPublications])
+def get_recent_publications(
+    response: Response,
+    cursor: str | None = Query(None, max_length=31),
+    _user=Depends(require_admin),
+):
+    response.headers["Cache-Control"] = "private, no-store"
+    db, bodies = getattr(app, "mysql", None), getattr(app, "mongo", None)
+    if db is None or bodies is None:
+        raise HTTPException(503, "文章服务暂不可用")
+    try:
+        return ok(data=recent_publications(db, bodies, cursor))
+    except InvalidPublicationCursor:
+        raise HTTPException(400, "请刷新近期发布列表") from None
+    except Exception:
+        raise HTTPException(503, "文章服务暂不可用") from None
 
 
 def get_admin_ai_service() -> AiService:
@@ -112,9 +132,11 @@ async def get_admin_telemetry(
 
 @router.get("/alerts", response_model=ApiResponse[AdminAlertsSnapshot])
 async def get_admin_alerts(
+    response: Response,
     _current_user: User = Depends(require_admin),
 ):
     """Return active local request/RUM alert thresholds."""
+    response.headers["Cache-Control"] = "private, no-store"
     return ok(
         data=AdminAlertsSnapshot.model_validate(get_admin_alerts_snapshot()),
         msg="ok",
@@ -158,6 +180,22 @@ async def get_admin_logs(
         ),
         msg="ok",
     )
+
+
+@router.get("/ai/outcomes", response_model=ApiResponse[AiRunOutcomes])
+def get_ai_run_outcomes(
+    response: Response,
+    cursor: str | None = Query(None, max_length=110),
+    limit: int = Query(20, ge=0, le=50),
+    _current_user: User = Depends(require_admin),
+    service: AiService = Depends(get_admin_ai_service),
+):
+    """Ordinary chat outcomes over 24 hours. Use limit=0 for counts only."""
+    response.headers["Cache-Control"] = "private, no-store"
+    try:
+        return ok(data=service.run_outcomes(cursor, limit))
+    except AiDomainError as error:
+        raise_ai_http(error)
 
 
 @router.get("/ai/metrics", response_model=ApiResponse[AiRunMetricsSnapshot])

@@ -12,6 +12,7 @@ from starlette.concurrency import run_in_threadpool
 
 from app_instance import app
 from src.core.response import ApiResponse, ok
+from src.type.auth_type import ResetPasswordModel, ResetPasswordRequest
 from src.core.auth.recent import step_up_max_age_seconds
 from src.routers.auth.auth import (
     get_cookie_settings,
@@ -201,6 +202,32 @@ def _oauth_callback_url(
 @router.get("/methods", response_model=ApiResponse[list[AuthMethodDescriptor]])
 async def list_auth_methods(service: IdentityService = Depends(get_identity_service)):
     return ok(data=service.list_methods(), msg="登录方式已加载")
+
+
+@router.post("/reset_password/request", response_model=ApiResponse[VerificationChallenge])
+async def request_reset_password(
+    body: ResetPasswordRequest,
+    request: Request,
+    response: Response,
+    service: IdentityService = Depends(get_identity_service),
+):
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        challenge = await service.request_password_reset(
+            email=str(body.email), client_key=request.client.host if request.client else "unknown",
+        )
+    except IdentityDomainError as error:
+        raise_http(error)
+    return ok(data=challenge, msg="如果该邮箱已验证，请查收找回密码的验证码。")
+
+
+@router.post("/reset_password", response_model=ApiResponse[None])
+def reset_password(body: ResetPasswordModel, service: IdentityService = Depends(get_identity_service)):
+    try:
+        service.reset_password(body.token, body.code, body.new_password)
+    except IdentityDomainError as error:
+        raise_http(error)
+    return ok(data=None, msg="密码已更新，请重新登录。")
 
 
 @router.post(

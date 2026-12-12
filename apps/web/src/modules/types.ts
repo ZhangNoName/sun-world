@@ -9,6 +9,7 @@ export interface RouteMeta extends Record<string, unknown> {
   description?: string
   canonical?: string
   ogImage?: string
+  pageManagesHead?: boolean
   ogType?: string
   noIndex?: boolean
   hideHeader?: boolean

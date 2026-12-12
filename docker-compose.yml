@@ -9,7 +9,10 @@ services:
       dockerfile: Dockerfile
       args:
         VITE_BASE_URL: ${VITE_BASE_URL:-https://api.sunworld.site}
+        SUN_WORLD_SSG_API_BASE_URL: ${SUN_WORLD_SSG_API_BASE_URL:-}
         VITE_TELEMETRY_ENDPOINT: ${VITE_TELEMETRY_ENDPOINT:-https://api.sunworld.site/telemetry/events}
+    environment:
+      BLOG_PUBLIC_API_ORIGIN: ${BLOG_PUBLIC_API_ORIGIN:-}
     ports:
       - '8081:80'
     restart: unless-stopped
@@ -30,6 +33,7 @@ services:
     environment:
       PORT: '8000'
       BLOG_SECRET_ENV_FILE: /home/lighthouse/.config/blog_end/auth.env
+      BLOG_MEDIA_DIR: /data/blog/private-media
       BLOG_AUDIT_LOG_DIR: /data/blog/audit-logs
       AI_PROVIDER_ALLOWED_HOSTS: ${AI_PROVIDER_ALLOWED_HOSTS:-api.deepseek.com,openrouter.ai,api.openai.com}
       AI_PROVIDER_ALLOWED_INSECURE_ORIGINS: ${AI_PROVIDER_ALLOWED_INSECURE_ORIGINS:-http://211.141.18.165:6195}

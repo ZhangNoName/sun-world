@@ -48,7 +48,7 @@ if (!dockerfile.includes('deploy/frontend/nginx.conf')) {
   )
 }
 
-if (!dockerfile.includes('/etc/nginx/conf.d/default.conf')) {
+if (!dockerfile.includes('/etc/nginx/templates/default.conf.template')) {
   violations.push('Dockerfile must replace the default nginx server config')
 }
 

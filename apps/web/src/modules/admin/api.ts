@@ -26,40 +26,54 @@ export interface AdminLogsQuery {
   limit?: number
   severity?: 'debug' | 'info' | 'warning' | 'error' | 'critical'
   eventType?: string
+  requestId?: string
 }
 
-export function fetchAdminMetrics(): Promise<AdminMetricsSnapshot> {
-  return apiGet(API_ROUTES.admin.metrics)
+function metricConfig(signal?: AbortSignal) {
+  return { signal, suppressErrorToast: true }
 }
 
-export function fetchAdminTelemetry(): Promise<AdminTelemetrySnapshot> {
-  return apiGet(API_ROUTES.admin.telemetry)
+export function fetchAdminMetrics(
+  signal?: AbortSignal
+): Promise<AdminMetricsSnapshot> {
+  return apiGet(API_ROUTES.admin.metrics, { config: metricConfig(signal) })
 }
 
-export function fetchAdminAlerts(): Promise<AdminAlertsSnapshot> {
-  return apiGet(API_ROUTES.admin.alerts)
+export function fetchAdminTelemetry(
+  signal?: AbortSignal
+): Promise<AdminTelemetrySnapshot> {
+  return apiGet(API_ROUTES.admin.telemetry, { config: metricConfig(signal) })
 }
 
-export function fetchAdminLogs({
-  limit = 50,
-  severity,
-  eventType,
-}: AdminLogsQuery = {}): Promise<AdminLogsSnapshot> {
+export function fetchAdminAlerts(
+  signal?: AbortSignal
+): Promise<AdminAlertsSnapshot> {
+  return apiGet(API_ROUTES.admin.alerts, { config: metricConfig(signal) })
+}
+
+export function fetchAdminLogs(
+  { limit = 50, severity, eventType, requestId }: AdminLogsQuery = {},
+  signal?: AbortSignal
+): Promise<AdminLogsSnapshot> {
   return apiGet(API_ROUTES.admin.logs, {
     query: {
       limit,
       severity,
       event_type: eventType || undefined,
+      request_id: requestId || undefined,
     },
+    config: metricConfig(signal),
   })
 }
 
 export function fetchAdminMetricsHistory(
   kind: 'request' | 'rum',
-  limit = 20
+  limit = 20,
+  signal?: AbortSignal
 ): Promise<AdminMetricsHistorySnapshot> {
   return apiGet(API_ROUTES.admin.metricsHistory, {
     query: { kind, limit },
+    config: metricConfig(signal),
   })
 }
 

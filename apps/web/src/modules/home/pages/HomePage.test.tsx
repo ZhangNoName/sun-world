@@ -36,11 +36,7 @@ describe('HomePage', () => {
       expect(link).toHaveAttribute('href', '/privacy')
     )
 
-    expect(
-      screen.getAllByText(
-        /Google 登录仅使用姓名、头像、已验证邮箱和账号标识来创建或登录 Sun World 账号，不用于广告或 AI 训练。/
-      )
-    ).toHaveLength(2)
+    expect(screen.queryByText(/Google 登录仅使用/)).not.toBeInTheDocument()
   })
 
   it('exposes the profile metrics as a named four-column definition list', () => {

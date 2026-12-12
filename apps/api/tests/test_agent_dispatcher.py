@@ -128,6 +128,71 @@ class AgentDispatcherTests(unittest.IsolatedAsyncioTestCase):
             self.gateway.tool(call, call_id='late', tool_id='blog.search_public', tool_version='1', arguments={'query': 'late'})
         self.assertEqual(self.state()['error_code'], 'AGENT_RUN_INTERRUPTED')
 
+    async def test_running_monitor_only_propagates_bound_terminal_observations(self):
+        async def inspect(binding):
+            if len(self.worker.inspections) == 1:
+                return {**self.worker.ack(binding, 'failed'), 'execution_id': str(uuid4())}
+            if len(self.worker.inspections) == 2:
+                return self.worker.ack(binding, 'completed')
+            return self.worker.ack(binding, 'failed')
+
+        self.worker.on_inspect = inspect
+        with patch('src.modules.agent_runtime.dispatcher.WORKER_INSPECT_INTERVAL', 0):
+            self.assertEqual((await self.dispatch())['status'], 'running')
+            await self.wait_for(lambda: bool(self.worker.cancel_states))
+        self.assertEqual(len(self.worker.starts), 1)
+        self.assertEqual(len(self.worker.inspections), 3)
+        self.assertEqual(self.state()['error_code'], 'AGENT_WORKER_FAILED')
+
+    async def test_worker_failure_waiting_for_ledger_lock_past_expiry_is_interrupted(self):
+        inspect_entered, ack_ready = asyncio.Event(), asyncio.Event()
+        stop_started = threading.Event()
+        original_end = self.ledger.end_execution
+
+        async def inspect(binding):
+            inspect_entered.set()
+            await ack_ready.wait()
+            return self.worker.ack(binding, 'failed')
+
+        def end(*args, **kwargs):
+            stop_started.set()
+            return original_end(*args, **kwargs)
+
+        self.worker.on_inspect = inspect
+        with patch('src.modules.agent_runtime.dispatcher.WORKER_INSPECT_INTERVAL', 0), \
+                patch.object(self.ledger, 'end_execution', end):
+            self.assertEqual((await self.dispatch())['status'], 'running')
+            await asyncio.wait_for(inspect_entered.wait(), 2)
+            # SQLite's writer lock holds the terminal transaction until the
+            # clock that drives both the ledger and Worker RPC budget advances.
+            with self.ledger.unit_of_work() as uow:
+                row = uow.fetch_one('SELECT * FROM agent_runs WHERE id=%s', (self.run['id'],))
+                self.assertLess(self.ledger.now(), row['lease_expires_at'])
+                ack_ready.set()
+                self.assertTrue(await asyncio.to_thread(stop_started.wait, 2))
+                self.fixture.time += row['lease_expires_at'] - self.ledger.now()
+            await self.wait_for(lambda: bool(self.worker.cancel_states))
+        self.assertEqual(self.worker.cancel_states, ['interrupted'])
+        self.assertEqual(self.state()['error_code'], 'AGENT_RUN_INTERRUPTED')
+
+    async def test_late_worker_failure_preserves_a_committed_result(self):
+        async def inspect(binding):
+            start = self.worker.starts[0]
+            call = RunCall(binding['run_id'], binding['execution_id'], binding['generation'],
+                           self.fixture.service_secret, start['credentials']['result'])
+            await asyncio.to_thread(self.gateway.bind_root_turn, call, 'root-turn')
+            await asyncio.to_thread(self.gateway.finish, call, root_session_id=start['root_session_id'],
+                                    root_turn_id='root-turn', answer='回答', source_ids=[])
+            self.fixture.time += timedelta(seconds=46)
+            return self.worker.ack(binding, 'failed')
+
+        self.worker.on_inspect = inspect
+        with patch('src.modules.agent_runtime.dispatcher.WORKER_INSPECT_INTERVAL', 0):
+            await self.dispatch()
+            await self.wait_for(lambda: not self.dispatcher._monitors)
+        self.assertEqual(self.state()['status'], 'completed')
+        self.assertFalse(self.worker.cancels)
+
     async def test_worker_completed_observation_cannot_commit_answer(self):
         async def completed(payload):
             return self.worker.ack(payload, 'completed')

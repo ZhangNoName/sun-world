@@ -6,14 +6,18 @@ from datetime import datetime, timezone
 from typing import Protocol
 from uuid import uuid4
 
+from pymysql.err import IntegrityError
 from pydantic import TypeAdapter
 
+from . import attachments
 from .agent_history import require_ordinary_conversation
-from .errors import AiDomainError
+from .errors import AiDomainError, require_history_revision
 from .schemas import (
     AiContentBlock,
     AiConversation,
     AiConversationSummary,
+    AiConversationChange,
+    AiHistoryQuery,
     AiMessage,
     AiPersona,
     AiPersonaInput,
@@ -30,11 +34,45 @@ from .schemas import (
 BLOCKS_ADAPTER = TypeAdapter(list[AiContentBlock])
 
 
+def _check_edit_receipt(saved_hash, request_hash, blocks):
+    if saved_hash != request_hash:
+        raise AiDomainError("AI_EDIT_ID_CONFLICT", "This reply ID is already in use.", status_code=409)
+    if blocks is None:
+        raise AiDomainError("AI_CONVERSATION_CHANGED", "The saved edit was replaced. Reload the conversation.", status_code=409)
+    if isinstance(blocks, str):
+        blocks = json.loads(blocks)
+    return BLOCKS_ADAPTER.validate_python(blocks)
+
+
+def _insert_receipt(uow, message_id, request_hash):
+    try:
+        uow.execute("INSERT INTO ai_edit_receipts (reply_id, request_hash) VALUES (%s, %s)", (message_id, request_hash))
+    except IntegrityError as error:
+        if error.args[0] != 1062:
+            raise
+        raise AiDomainError("AI_EDIT_ID_CONFLICT", "This reply ID is already in use.", status_code=409) from error
+
+
 class AiRepository(Protocol):
-    async def create_conversation(self, user_id: int, title: str) -> AiConversation: ...
-    async def list_conversations(self, user_id: int) -> list[AiConversationSummary]: ...
+    async def create_conversation(self, user_id: int, title: str, *, conversation_id: str | None = None) -> AiConversation: ...
+    async def list_conversations(self, user_id: int, query: AiHistoryQuery | None = None) -> list[AiConversationSummary]: ...
+    async def read_window(self, user_id: int, conversation_id: str, limit: int, before: int | None = None,
+                          revision: int | None = None) -> AiConversation: ...
+    async def manage_conversation(self, user_id: int, conversation_id: str, expected_revision: int,
+                                  change: AiConversationChange | None) -> AiConversationSummary | None: ...
     async def get_conversation(self, user_id: int, conversation_id: str) -> AiConversation: ...
+    async def resolve_conversation_id(self, user_id: int, conversation_id: str) -> str: ...
+    async def history_revision(self, user_id: int, conversation_id: str) -> int: ...
+    async def replay_edit(self, reply_id: str, request_hash: str) -> list[AiContentBlock] | None: ...
+    async def complete_edit(
+        self, user_id: int, parent_id: str, content: str, reply_id: str, blocks: list[AiContentBlock],
+        *, expected_revision: int | None = None, request_hash: str | None = None, conversation_id: str | None = None,
+    ) -> AiMessage: ...
+    async def resolve_message_id(self, user_id: int, message_id: str) -> str: ...
+    async def edit_sequence(self, user_id: int, conversation_id: str, message_id: str) -> int: ...
     async def get_message_conversation_id(self, user_id: int, message_id: str) -> str: ...
+    async def message_files(self, user_id: int, message_id: str, ordinal: int | None = None) -> list[attachments.ChatFile]: ...
+
     async def append_message(
         self,
         user_id: int,
@@ -42,6 +80,10 @@ class AiRepository(Protocol):
         role: str,
         blocks: list[AiContentBlock],
         status: str = "completed",
+        *,
+        expected_revision: int | None = None,
+        message_id: str | None = None, request_hash: str | None = None,
+        files: tuple[attachments.ChatFile, ...] = (), new_title: str | None = None,
     ) -> AiMessage: ...
     async def set_feedback(self, user_id: int, message_id: str, value: str | None) -> None: ...
     async def get_feedback(self, user_id: int, message_id: str) -> str | None: ...
@@ -100,45 +142,145 @@ class AiRepository(Protocol):
         value: AiSkillInput,
     ) -> AiSkill: ...
     async def delete_skill(self, user_id: int, skill_id: str) -> None: ...
-    async def edit_message(self, user_id: int, message_id: str, content: str) -> AiMessage: ...
+    async def edit_message(
+        self, user_id: int, message_id: str, content: str, *, expected_revision=None, conversation_id=None,
+    ) -> AiMessage: ...
 
 
 def _id(prefix: str) -> str:
     return f"{prefix}_{uuid4().hex}"
 
 
+def _summary(conversation: AiConversation) -> AiConversationSummary:
+    # Do not serialize the full transcript just to populate the sidebar.
+    return AiConversationSummary(**{key: getattr(conversation, key) for key in AiConversationSummary.model_fields})
+
+
+def _page(conversation: AiConversation, messages: list[AiMessage], limit: int) -> AiConversation:
+    visible = messages[-limit:]
+    # Leave the first reply with its question for the next page when possible.
+    if (limit >= 2 and len(messages) > limit and visible[0].role == "assistant"
+            and messages[-limit - 1].role == "user"):
+        visible = visible[1:]
+    return conversation.model_copy(update={
+        "messages": visible, "next_before": visible[0].sequence if len(messages) > limit else None,
+    })
+
+
 class InMemoryAiRepository:
     def __init__(self):
+        self._files: dict[str, tuple[attachments.ChatFile, ...]] = {}
+        self._edit_receipts: dict[str, str] = {}
         self._conversations: dict[str, tuple[int, AiConversation]] = {}
-        self._feedback: dict[tuple[int, str], str] = {}
-        self._conversation_order: dict[str, int] = {}
-        self._next_order = 0
+        self._deleted_conversations: set[str] = set()
         self._profiles: dict[str, tuple[int, AiProviderProfile, str | None]] = {}
         self._provider_catalog: dict[str, AiProviderCatalog] = {}
         self._provider_catalog_secrets: dict[str, str | None] = {}
         self._personas: dict[str, tuple[int, AiPersona]] = {}
         self._skills: dict[str, tuple[int, AiSkill]] = {}
 
-    async def create_conversation(self, user_id: int, title: str) -> AiConversation:
-        conversation = AiConversation(id=_id("conv"), title=title)
+    async def create_conversation(self, user_id: int, title: str, *, conversation_id: str | None = None) -> AiConversation:
+        conversation = AiConversation(id=conversation_id or _id("conv"), title=title, history_revision=0, archived=False)
+        require_ordinary_conversation(conversation.id)
+        if conversation.id in self._conversations or conversation.id in self._deleted_conversations:
+            raise AiDomainError("AI_CONVERSATION_CHANGED", "Conversation already exists.", status_code=409)
         self._conversations[conversation.id] = (user_id, conversation)
-        self._next_order += 1
-        self._conversation_order[conversation.id] = self._next_order
         return conversation
 
-    async def list_conversations(self, user_id: int) -> list[AiConversationSummary]:
-        items = [conversation for owner, conversation in self._conversations.values() if owner == user_id]
-        items.sort(
-            key=lambda item: (item.updated_at, self._conversation_order[item.id]),
-            reverse=True,
-        )
-        return [AiConversationSummary(**item.model_dump(exclude={"messages"})) for item in items]
+    async def list_conversations(self, user_id: int, query: AiHistoryQuery | None = None) -> list[AiConversationSummary]:
+        query = query or AiHistoryQuery()
+        needle = query.q.strip().casefold()
+        descending = query.order == "desc"
+        cursor = query.cursor_time
+        if cursor is not None and cursor.tzinfo is None:
+            cursor = cursor.replace(tzinfo=timezone.utc)
+        items = []
+        for owner, item in self._conversations.values():
+            if owner != user_id or bool(item.archived) != query.archived or needle not in item.title.casefold():
+                continue
+            if cursor is not None:
+                key, boundary = (item.updated_at, item.id), (cursor, query.cursor_id)
+                if (key >= boundary if descending else key <= boundary):
+                    continue
+            items.append(item)
+        items.sort(key=lambda item: (item.updated_at, item.id), reverse=descending)
+        return [_summary(item) for item in items[:query.limit]]
+
+    async def read_window(self, user_id: int, conversation_id: str, limit: int, before: int | None = None,
+                          revision: int | None = None) -> AiConversation:
+        conversation = await self.get_conversation(user_id, conversation_id)
+        require_history_revision(conversation.history_revision or 0, revision)
+        messages = conversation.messages
+        if before is not None:
+            messages = [message for message in messages if message.sequence < before]
+        return _page(conversation, messages, limit)
+
+    async def manage_conversation(self, user_id: int, conversation_id: str, expected_revision: int,
+                                  change: AiConversationChange | None) -> AiConversationSummary | None:
+        conversation = await self.get_conversation(user_id, conversation_id)
+        require_history_revision(conversation.history_revision or 0, expected_revision)
+        if change is None:
+            for message in conversation.messages:
+                self._files.pop(message.id, None)
+            self._deleted_conversations.add(conversation_id)
+            del self._conversations[conversation_id]
+            return None
+        if change.title is not None:
+            conversation.title = change.title
+        else:
+            conversation.archived = change.archived
+        conversation.updated_at = datetime.now(timezone.utc)
+        conversation.history_revision = expected_revision + 1
+        return _summary(conversation)
 
     async def get_conversation(self, user_id: int, conversation_id: str) -> AiConversation:
         found = self._conversations.get(conversation_id)
         if found is None or found[0] != user_id:
             raise AiDomainError("AI_RESOURCE_NOT_FOUND", "Conversation not found.", status_code=404)
         return found[1]
+
+    async def resolve_conversation_id(self, user_id: int, conversation_id: str) -> str:
+        return (await self.get_conversation(user_id, conversation_id)).id
+
+    async def history_revision(self, user_id: int, conversation_id: str) -> int:
+        conversation = await self.get_conversation(user_id, conversation_id)
+        return conversation.history_revision or 0
+
+    async def replay_edit(self, reply_id: str, request_hash: str) -> list[AiContentBlock] | None:
+        saved_hash = self._edit_receipts.get(reply_id)
+        message = next((m for _, c in self._conversations.values() for m in c.messages if m.id == reply_id), None)
+        if saved_hash is None and message is None:
+            return None
+        return _check_edit_receipt(saved_hash, request_hash, message.blocks if message else None)
+
+    async def complete_edit(
+        self, user_id: int, parent_id: str, content: str, reply_id: str, blocks: list[AiContentBlock],
+        *, expected_revision: int | None = None, request_hash: str | None = None, conversation_id: str | None = None,
+    ) -> AiMessage:
+        conversation_id = conversation_id or await self.get_message_conversation_id(user_id, parent_id)
+        conversation = await self.get_conversation(user_id, conversation_id)
+        require_history_revision(conversation.history_revision or 0, expected_revision)
+        if request_hash is not None and await self.replay_edit(reply_id, request_hash) is not None:
+            raise AiDomainError("AI_CONVERSATION_CHANGED", "The edit was already committed.", status_code=409)
+        parent = next(message for message in conversation.messages if message.id == parent_id)
+        reply = AiMessage(id=reply_id, conversation_id=conversation_id, role="assistant",
+                          blocks=blocks, sequence=parent.sequence + 1, status="completed")
+        await self.edit_message(user_id, parent_id, content)
+        conversation.messages.append(reply)
+        if request_hash is not None:
+            self._edit_receipts[reply_id] = request_hash
+        return reply
+
+    async def resolve_message_id(self, user_id: int, message_id: str) -> str:
+        await self.get_message_conversation_id(user_id, message_id)
+        return message_id
+
+    async def edit_sequence(self, user_id: int, conversation_id: str, message_id: str) -> int:
+        chat = await self.get_conversation(user_id, conversation_id)
+        for message in chat.messages:
+            if message.id == message_id and message.role == "user":
+                return message.sequence
+        raise AiDomainError("AI_MESSAGE_NOT_EDITABLE", "Only user messages can be edited.", status_code=409)
 
     async def get_message_conversation_id(self, user_id: int, message_id: str) -> str:
         for owner, conversation in self._conversations.values():
@@ -159,11 +301,25 @@ class InMemoryAiRepository:
         role: str,
         blocks: list[AiContentBlock],
         status: str = "completed",
+        *,
+        expected_revision: int | None = None,
+        message_id: str | None = None, request_hash: str | None = None,
+        files: tuple[attachments.ChatFile, ...] = (), new_title: str | None = None,
     ) -> AiMessage:
+        if new_title is not None:
+            # Check the receipt before opening a new conversation.
+            if request_hash is not None and await self.replay_edit(message_id, request_hash) is not None:
+                raise AiDomainError("AI_CONVERSATION_CHANGED", "Turn already saved.", status_code=409)
+            await self.create_conversation(user_id, new_title, conversation_id=conversation_id)
         conversation = await self.get_conversation(user_id, conversation_id)
+        require_history_revision(conversation.history_revision or 0, expected_revision)
+        if request_hash is not None:
+            if await self.replay_edit(message_id, request_hash) is not None:
+                raise AiDomainError("AI_CONVERSATION_CHANGED", "Turn already saved.", status_code=409)
+            self._edit_receipts[message_id] = request_hash
         stamp = datetime.now(timezone.utc)
         message = AiMessage(
-            id=_id("msg"),
+            id=message_id or _id("msg"),
             conversation_id=conversation_id,
             role=role,
             blocks=blocks,
@@ -172,26 +328,36 @@ class InMemoryAiRepository:
             created_at=stamp,
             updated_at=stamp,
         )
+        if files:
+            self._files[message.id] = files
+            message.attachments = [item.info for item in files]
         conversation.messages.append(message)
+        conversation.history_revision = (conversation.history_revision or 0) + 1
         conversation.updated_at = stamp
         return message
 
     async def set_feedback(self, user_id: int, message_id: str, value: str | None) -> None:
-        owned = any(
-            owner == user_id
-            and any(message.id == message_id for message in conversation.messages)
-            for owner, conversation in self._conversations.values()
-        )
-        if not owned:
+        message = self._owned_message(user_id, message_id)
+        if message is None:
             raise AiDomainError("AI_RESOURCE_NOT_FOUND", "Message not found.", status_code=404)
-        key = (user_id, message_id)
-        if value is None:
-            self._feedback.pop(key, None)
-        else:
-            self._feedback[key] = value
+        message.feedback = value
+
+    async def message_files(self, user_id, message_id, ordinal=None):
+        message = self._owned_message(user_id, message_id)
+        if not message or message.role != "user":
+            return []
+        files = self._files.get(message_id, ())
+        return [item for i, item in enumerate(files) if ordinal is None or i == ordinal]
+
+    def _owned_message(self, user_id: int, message_id: str) -> AiMessage | None:
+        return next((
+            message for owner, chat in self._conversations.values() if owner == user_id
+            for message in chat.messages if message.id == message_id
+        ), None)
 
     async def get_feedback(self, user_id: int, message_id: str) -> str | None:
-        return self._feedback.get((user_id, message_id))
+        message = self._owned_message(user_id, message_id)
+        return message.feedback if message else None
 
     async def list_provider_catalog(self) -> list[AiProviderCatalog]:
         return sorted(self._provider_catalog.values(), key=lambda item: (item.sort_order, item.id))
@@ -240,6 +406,8 @@ class InMemoryAiRepository:
             if replace_key
             else self._provider_catalog_secrets.get(provider_id)
         )
+        if "supports_images" not in value.model_fields_set:
+            value = value.model_copy(update={"supports_images": existing.supports_images})
         catalog_entry = AiProviderCatalog(
             **value.model_dump(),
             has_api_key=secret is not None,
@@ -303,12 +471,15 @@ class InMemoryAiRepository:
                     self._profiles[key] = (owner, profile.model_copy(update={"is_default": False}), secret)
         secret = encrypted_key if encrypted_key is not None else (existing[2] if existing else None)
         stamp = datetime.now(timezone.utc)
+        if existing and "supports_images" not in value.model_fields_set:
+            value = value.model_copy(update={"supports_images": existing[1].supports_images})
         profile = AiProviderProfile(
             id=profile_id,
             provider=value.provider,
             name=value.name,
             base_url=value.base_url,
             model=value.model,
+            supports_images=value.supports_images,
             is_default=value.is_default,
             has_api_key=secret is not None,
             api_key_hint=key_hint or (existing[1].api_key_hint if existing else None),
@@ -406,7 +577,12 @@ class InMemoryAiRepository:
         await self.get_skill(user_id, skill_id)
         del self._skills[skill_id]
 
-    async def edit_message(self, user_id: int, message_id: str, content: str) -> AiMessage:
+    async def edit_message(
+        self, user_id: int, message_id: str, content: str, *, expected_revision=None, conversation_id=None,
+    ) -> AiMessage:
+        if expected_revision is not None:
+            conversation_id = conversation_id or await self.get_message_conversation_id(user_id, message_id)
+            require_history_revision(await self.history_revision(user_id, conversation_id), expected_revision)
         for owner, conversation in self._conversations.values():
             if owner != user_id:
                 continue
@@ -421,8 +597,11 @@ class InMemoryAiRepository:
                         "updated_at": datetime.now(timezone.utc),
                     }
                 )
+                for dropped in conversation.messages[index + 1:]:
+                    self._files.pop(dropped.id, None)
                 conversation.messages[index:] = [updated]
                 conversation.updated_at = updated.updated_at
+                conversation.history_revision = (conversation.history_revision or 0) + 1
                 return updated
         raise AiDomainError("AI_RESOURCE_NOT_FOUND", "Message not found.", status_code=404)
 
@@ -433,69 +612,180 @@ class MySqlAiRepository:
     def __init__(self, db):
         self.db = db
 
-    async def create_conversation(self, user_id: int, title: str) -> AiConversation:
-        return await asyncio.to_thread(self._create_conversation, user_id, title)
+    async def create_conversation(self, user_id: int, title: str, *, conversation_id: str | None = None) -> AiConversation:
+        return await asyncio.to_thread(self._create_conversation, user_id, title, conversation_id)
 
-    def _create_conversation(self, user_id: int, title: str) -> AiConversation:
-        conversation = AiConversation(id=_id("conv"), title=title)
+    def _create_conversation(self, user_id: int, title: str, conversation_id: str | None = None) -> AiConversation:
+        conversation = AiConversation(id=conversation_id or _id("conv"), title=title, history_revision=0, archived=False)
         self.db.execute(
             "INSERT INTO ai_conversations (id, user_id, title) VALUES (%s, %s, %s)",
             (conversation.id, user_id, title),
         )
         return conversation
 
-    async def list_conversations(self, user_id: int) -> list[AiConversationSummary]:
-        return await asyncio.to_thread(self._list_conversations, user_id)
+    async def list_conversations(self, user_id: int, query: AiHistoryQuery | None = None) -> list[AiConversationSummary]:
+        return await asyncio.to_thread(self._list_conversations, user_id, query)
 
-    def _list_conversations(self, user_id: int) -> list[AiConversationSummary]:
-        rows = self.db.fetch_all(
-            "SELECT id, title, created_at, updated_at FROM ai_conversations "
-            "WHERE user_id = %s AND is_deleted = 0 AND LEFT(id, 11) <> 'agent_conv_' "
-            "ORDER BY updated_at DESC, id DESC",
-            (user_id,),
+    def _list_conversations(self, user_id: int, query: AiHistoryQuery | None = None) -> list[AiConversationSummary]:
+        query = query or AiHistoryQuery()
+        sql = (
+            "SELECT id, title, created_at, updated_at, history_revision, is_archived AS archived "
+            "FROM ai_conversations WHERE user_id = %s AND is_deleted = 0 AND is_archived = %s "
+            "AND LEFT(id, 11) <> 'agent_conv_' "
         )
-        return [AiConversationSummary(**row) for row in rows]
+        params = [user_id, int(query.archived)]
+        if needle := query.q.strip():
+            escaped = needle.replace("!", "!!").replace("%", "!%").replace("_", "!_")
+            sql += "AND title LIKE %s ESCAPE '!' "
+            params.append(f"%{escaped}%")
+        direction, op = ("ASC", ">") if query.order == "asc" else ("DESC", "<")
+        if query.cursor_time is not None:
+            cursor = query.cursor_time
+            if cursor.tzinfo is not None:
+                cursor = cursor.astimezone(timezone.utc).replace(tzinfo=None)
+            sql += f"AND (updated_at {op} %s OR (updated_at = %s AND id {op} %s)) "
+            params.extend((cursor, cursor, query.cursor_id))
+        sql += f"ORDER BY updated_at {direction}, id {direction}"
+        if query.limit is not None:
+            sql += " LIMIT %s"
+            params.append(query.limit)
+        return [AiConversationSummary(**row) for row in self.db.fetch_all(sql, tuple(params))]
+
+    async def manage_conversation(self, user_id: int, conversation_id: str, expected_revision: int,
+                                  change: AiConversationChange | None) -> AiConversationSummary | None:
+        return await asyncio.to_thread(self._manage_conversation, user_id, conversation_id, expected_revision, change)
+
+    def _manage_conversation(self, user_id, conversation_id, expected_revision, change):
+        require_ordinary_conversation(conversation_id)
+        with self.db.unit_of_work() as uow:
+            row = self._read_summary(uow, user_id, conversation_id, lock=True)
+            require_history_revision(int(row["history_revision"]), expected_revision)
+            if change is None:
+                assignment, value = "is_deleted", 1
+                uow.execute(
+                    "DELETE a FROM ai_message_attachments a JOIN ai_messages m ON m.id=a.message_id "
+                    "WHERE m.conversation_id=%s", (row["id"],),
+                )
+            elif change.title is not None:
+                assignment, value = "title", change.title
+            else:
+                assignment, value = "is_archived", int(change.archived)
+            uow.execute(
+                f"UPDATE ai_conversations SET {assignment} = %s, history_revision = history_revision + 1, "
+                "updated_at = CURRENT_TIMESTAMP(6) WHERE id = %s AND user_id = %s AND is_deleted = 0",
+                (value, row["id"], user_id),
+            )
+            result = AiConversationSummary(**self._read_summary(uow, user_id, row["id"])) if change else None
+            uow.commit()
+            return result
 
     async def get_conversation(self, user_id: int, conversation_id: str) -> AiConversation:
-        return await asyncio.to_thread(
-            self._get_conversation,
-            user_id,
-            conversation_id,
-        )
+        return await asyncio.to_thread(self._get_conversation, user_id, conversation_id)
 
-    def _get_conversation(self, user_id: int, conversation_id: str) -> AiConversation:
+    async def read_window(self, user_id: int, conversation_id: str, limit: int, before: int | None = None,
+                          revision: int | None = None) -> AiConversation:
+        return await asyncio.to_thread(self._get_conversation, user_id, conversation_id, limit, before, revision)
+
+    @staticmethod
+    def _read_summary(db, user_id: int, conversation_id: str, lock: bool = False) -> dict:
         require_ordinary_conversation(conversation_id)
-        row = self.db.fetch_one(
-            "SELECT id, title, created_at, updated_at FROM ai_conversations "
+        row = db.fetch_one(
+            "SELECT id, title, created_at, updated_at, history_revision, is_archived AS archived FROM ai_conversations "
             "WHERE id = %s AND user_id = %s AND is_deleted = 0 "
-            "AND LEFT(id, 11) <> 'agent_conv_'",
+            "AND LEFT(id, 11) <> 'agent_conv_'" + (" FOR UPDATE" if lock else ""),
             (conversation_id, user_id),
         )
         if not row:
             raise AiDomainError("AI_RESOURCE_NOT_FOUND", "Conversation not found.", status_code=404)
         require_ordinary_conversation(row["id"])
-        message_rows = self.db.fetch_all(
-            "SELECT m.id, m.conversation_id, m.role, m.blocks, m.sequence, m.status, "
-            "UNIX_TIMESTAMP(m.created_at) AS created_at_seconds, m.updated_at, f.value AS feedback "
-            "FROM ai_messages m LEFT JOIN ai_message_feedback f "
-            "ON f.message_id = m.id AND f.user_id = %s "
-            "WHERE m.conversation_id = %s ORDER BY m.sequence ASC",
-            (user_id, conversation_id),
-        )
+        return row
+
+    def _get_conversation(self, user_id: int, conversation_id: str, limit: int | None = None,
+                          before: int | None = None, revision: int | None = None) -> AiConversation:
+        # Metadata, sequence range, blocks and feedback belong to one revision.
+        with self.db.unit_of_work(isolation_level="REPEATABLE READ") as uow:
+            row = self._read_summary(uow, user_id, conversation_id)
+            require_history_revision(int(row["history_revision"]), revision)
+            sql = (
+                "SELECT m.id, m.conversation_id, m.role, m.blocks, m.sequence, m.status, "
+                "UNIX_TIMESTAMP(m.created_at) AS created_at_seconds, m.updated_at, f.value AS feedback "
+                "FROM ai_messages m LEFT JOIN ai_message_feedback f "
+                "ON f.message_id = m.id AND f.user_id = %s WHERE m.conversation_id = %s "
+            )
+            params = [user_id, row["id"]]
+            if before is not None:
+                sql += "AND m.sequence < %s "
+                params.append(before)
+            sql += "ORDER BY m.sequence DESC"
+            if limit is not None:
+                sql += " LIMIT %s"
+                params.append(limit + 1)
+            rows = uow.fetch_all(sql, tuple(params))
+            attachments.load_metadata(uow, rows)
         messages = []
-        for message_row in message_rows:
+        for message_row in reversed(rows):
             raw_blocks = message_row.pop("blocks")
             created_at_seconds = message_row.pop("created_at_seconds")
             if isinstance(raw_blocks, str):
                 raw_blocks = json.loads(raw_blocks)
-            messages.append(
-                AiMessage(
-                    **message_row,
-                    created_at=datetime.fromtimestamp(float(created_at_seconds), tz=timezone.utc),
-                    blocks=BLOCKS_ADAPTER.validate_python(raw_blocks),
-                )
-            )
-        return AiConversation(**row, messages=messages)
+            messages.append(AiMessage(
+                **message_row, created_at=datetime.fromtimestamp(float(created_at_seconds), tz=timezone.utc),
+                blocks=BLOCKS_ADAPTER.validate_python(raw_blocks),
+            ))
+        conversation = AiConversation(**row, messages=messages)
+        return _page(conversation, messages, limit) if limit is not None else conversation
+
+    async def resolve_conversation_id(self, user_id: int, conversation_id: str) -> str:
+        row = await asyncio.to_thread(
+            self.db.fetch_one, "SELECT id FROM ai_conversations WHERE id = %s AND user_id = %s "
+            "AND is_deleted = 0 AND LEFT(id, 11) <> 'agent_conv_'", (conversation_id, user_id),
+        )
+        if not row:
+            raise AiDomainError("AI_RESOURCE_NOT_FOUND", "Conversation not found.", status_code=404)
+        require_ordinary_conversation(row["id"])
+        return str(row["id"])
+
+    async def history_revision(self, user_id: int, conversation_id: str) -> int:
+        row = await asyncio.to_thread(
+            self.db.fetch_one,
+            "SELECT history_revision FROM ai_conversations WHERE id = %s AND user_id = %s "
+            "AND is_deleted = 0 AND LEFT(id, 11) <> 'agent_conv_'", (conversation_id, user_id),
+        )
+        if not row:
+            raise AiDomainError("AI_RESOURCE_NOT_FOUND", "Conversation not found.", status_code=404)
+        return int(row["history_revision"])
+
+    async def replay_edit(self, reply_id: str, request_hash: str) -> list[AiContentBlock] | None:
+        # One snapshot distinguishes a new key, an older message ID collision
+        # and a receipt whose response has since been removed from history.
+        row = await asyncio.to_thread(
+            self.db.fetch_one,
+            "SELECT r.request_hash, m.id, m.blocks FROM (SELECT %s AS id) k "
+            "LEFT JOIN ai_edit_receipts r ON r.reply_id = k.id LEFT JOIN ai_messages m ON m.id = k.id",
+            (reply_id,),
+        )
+        if row["request_hash"] is None and row["id"] is None:
+            return None
+        return _check_edit_receipt(row["request_hash"], request_hash, row["blocks"])
+
+    async def complete_edit(
+        self, user_id: int, parent_id: str, content: str, reply_id: str, blocks: list[AiContentBlock],
+        *, expected_revision: int | None = None, request_hash: str | None = None, conversation_id: str | None = None,
+    ) -> AiMessage:
+        return await asyncio.to_thread(
+            self._edit_message, user_id, parent_id, content, blocks, reply_id,
+            expected_revision, request_hash, conversation_id,
+        )
+
+    async def resolve_message_id(self, user_id: int, message_id: str) -> str:
+        row = await asyncio.to_thread(self._get_message_identity, user_id, message_id)
+        return row["message_id"]
+
+    async def edit_sequence(self, user_id: int, conversation_id: str, message_id: str) -> int:
+        row = await asyncio.to_thread(self._get_message_identity, user_id, message_id)
+        if row["conversation_id"] != conversation_id or row["role"] != "user":
+            raise AiDomainError("AI_MESSAGE_NOT_EDITABLE", "Only user messages can be edited.", status_code=409)
+        return int(row["sequence"])
 
     async def get_message_conversation_id(self, user_id: int, message_id: str) -> str:
         return await asyncio.to_thread(
@@ -505,8 +795,11 @@ class MySqlAiRepository:
         )
 
     def _get_message_conversation_id(self, user_id: int, message_id: str) -> str:
+        return self._get_message_identity(user_id, message_id)["conversation_id"]
+
+    def _get_message_identity(self, user_id: int, message_id: str):
         row = self.db.fetch_one(
-            "SELECT c.id AS conversation_id FROM ai_messages m "
+            "SELECT c.id AS conversation_id, m.id AS message_id, m.role, m.sequence FROM ai_messages m "
             "JOIN ai_conversations c ON c.id = m.conversation_id "
             "WHERE m.id = %s AND c.user_id = %s AND c.is_deleted = 0 "
             "AND LEFT(c.id, 11) <> 'agent_conv_'",
@@ -519,7 +812,7 @@ class MySqlAiRepository:
                 status_code=404,
             )
         require_ordinary_conversation(row["conversation_id"])
-        return str(row["conversation_id"])
+        return row
 
     async def append_message(
         self,
@@ -528,6 +821,10 @@ class MySqlAiRepository:
         role: str,
         blocks: list[AiContentBlock],
         status: str = "completed",
+        *,
+        expected_revision: int | None = None,
+        message_id: str | None = None, request_hash: str | None = None,
+        files: tuple[attachments.ChatFile, ...] = (), new_title: str | None = None,
     ) -> AiMessage:
         return await asyncio.to_thread(
             self._append_message,
@@ -535,8 +832,12 @@ class MySqlAiRepository:
             conversation_id,
             role,
             blocks,
-            status,
+            status, expected_revision=expected_revision, message_id=message_id, request_hash=request_hash,
+            files=files, new_title=new_title,
         )
+
+    async def message_files(self, user_id, message_id, ordinal=None):
+        return await asyncio.to_thread(attachments.read_files, self.db, user_id, message_id, ordinal)
 
     def _append_message(
         self,
@@ -545,6 +846,10 @@ class MySqlAiRepository:
         role: str,
         blocks: list[AiContentBlock],
         status: str = "completed",
+        *,
+        expected_revision: int | None = None,
+        message_id: str | None = None, request_hash: str | None = None,
+        files: tuple[attachments.ChatFile, ...] = (), new_title: str | None = None,
     ) -> AiMessage:
         require_ordinary_conversation(conversation_id)
         # The conversation row is the serialization point for message sequence
@@ -552,8 +857,13 @@ class MySqlAiRepository:
         # touch on one connection prevents concurrent runs from choosing the
         # same sequence and guarantees rollback if any write fails.
         with self.db.unit_of_work() as uow:
+            if new_title is not None:
+                uow.execute(
+                    "INSERT INTO ai_conversations (id, user_id, title) VALUES (%s, %s, %s)",
+                    (conversation_id, user_id, new_title),
+                )
             owned = uow.fetch_one(
-                "SELECT id FROM ai_conversations "
+                "SELECT id, history_revision FROM ai_conversations "
                 "WHERE id = %s AND user_id = %s AND is_deleted = 0 "
                 "AND LEFT(id, 11) <> 'agent_conv_' FOR UPDATE",
                 (conversation_id, user_id),
@@ -565,41 +875,53 @@ class MySqlAiRepository:
                     status_code=404,
                 )
             require_ordinary_conversation(owned["id"])
+            if expected_revision is not None:
+                require_history_revision(int(owned["history_revision"]), expected_revision)
             row = uow.fetch_one(
                 "SELECT COALESCE(MAX(sequence), 0) AS sequence "
                 "FROM ai_messages WHERE conversation_id = %s",
                 (conversation_id,),
             )
             sequence = int(row["sequence"] if row else 0) + 1
-            message = AiMessage(
-                id=_id("msg"),
-                conversation_id=conversation_id,
-                role=role,
-                blocks=blocks,
-                sequence=sequence,
-                status=status,
-            )
+            if request_hash is not None:
+                _insert_receipt(uow, message_id, request_hash)
+            message = self._insert_message(uow, owned["id"], role, blocks, sequence, status, message_id)
+            if files:
+                attachments.save_files(uow, message.id, files)
+                message.attachments = [item.info for item in files]
             uow.execute(
-                "INSERT INTO ai_messages (id, conversation_id, role, blocks, sequence, status) "
-                "VALUES (%s, %s, %s, %s, %s, %s)",
-                (
-                    message.id,
-                    conversation_id,
-                    role,
-                    json.dumps(
-                        [block.model_dump(mode="json") for block in blocks],
-                        ensure_ascii=False,
-                    ),
-                    sequence,
-                    status,
-                ),
-            )
-            uow.execute(
-                "UPDATE ai_conversations SET updated_at = CURRENT_TIMESTAMP(6) "
+                "UPDATE ai_conversations SET history_revision = history_revision + 1, updated_at = CURRENT_TIMESTAMP(6) "
                 "WHERE id = %s",
                 (conversation_id,),
             )
             uow.commit()
+        return message
+
+    @staticmethod
+    def _insert_message(uow, conversation_id, role, blocks, sequence, status="completed", message_id=None):
+        message = AiMessage(
+            id=message_id or _id("msg"),
+            conversation_id=conversation_id,
+            role=role,
+            blocks=blocks,
+            sequence=sequence,
+            status=status,
+        )
+        uow.execute(
+            "INSERT INTO ai_messages (id, conversation_id, role, blocks, sequence, status) "
+            "VALUES (%s, %s, %s, %s, %s, %s)",
+            (
+                message.id,
+                conversation_id,
+                role,
+                json.dumps(
+                    [block.model_dump(mode="json") for block in blocks],
+                    ensure_ascii=False,
+                ),
+                sequence,
+                status,
+            ),
+        )
         return message
 
     async def set_feedback(self, user_id: int, message_id: str, value: str | None) -> None:
@@ -648,10 +970,12 @@ class MySqlAiRepository:
             return read(sql) if params is None else read(sql, params)
         except pymysql.err.OperationalError as exc:
             if (not exc.args or exc.args[0] != 1054
-                    or not any(name in str(exc.args[1]) for name in ("auth_mode", "is_default"))):
+                    or not any(name in str(exc.args[1]) for name in ("auth_mode", "is_default", "supports_images"))):
                 raise
             columns = {row["Field"] for row in self.db.fetch_all("SHOW COLUMNS FROM ai_provider_catalog")}
             legacy_sql = sql
+            if "supports_images" not in columns:
+                legacy_sql = legacy_sql.replace("supports_images, ", "0 AS supports_images, ")
             if "auth_mode" not in columns:
                 legacy_sql = legacy_sql.replace("default_model, auth_mode, ", "default_model, 'bearer' AS auth_mode, ")
             missing_default = "is_default" not in columns
@@ -678,7 +1002,7 @@ class MySqlAiRepository:
     def _list_provider_catalog(self) -> list[AiProviderCatalog]:
         rows = self._read_catalog("fetch_all",
             "SELECT id, name, default_base_url, default_model, auth_mode, "
-            "is_enabled, is_default, sort_order, "
+            "is_enabled, is_default, sort_order, supports_images, "
             "api_key_ciphertext IS NOT NULL AS has_api_key, api_key_hint, "
             "created_at, updated_at "
             "FROM ai_provider_catalog ORDER BY sort_order ASC, id ASC"
@@ -691,7 +1015,7 @@ class MySqlAiRepository:
     def _get_default_provider_record(self) -> tuple[AiProviderCatalog, str | None] | None:
         row = self._read_catalog("fetch_one",
             "SELECT id, name, default_base_url, default_model, auth_mode, "
-            "is_enabled, is_default, sort_order, "
+            "is_enabled, is_default, sort_order, supports_images, "
             "api_key_ciphertext IS NOT NULL AS has_api_key, api_key_hint, "
             "created_at, updated_at, api_key_ciphertext "
             "FROM ai_provider_catalog "
@@ -717,7 +1041,7 @@ class MySqlAiRepository:
     ) -> tuple[AiProviderCatalog, str | None]:
         row = self._read_catalog("fetch_one",
             "SELECT id, name, default_base_url, default_model, auth_mode, "
-            "is_enabled, is_default, sort_order, "
+            "is_enabled, is_default, sort_order, supports_images, "
             "api_key_ciphertext IS NOT NULL AS has_api_key, api_key_hint, "
             "created_at, updated_at, api_key_ciphertext "
             "FROM ai_provider_catalog WHERE id = %s",
@@ -771,8 +1095,8 @@ class MySqlAiRepository:
             uow.execute(
                 "INSERT INTO ai_provider_catalog "
                 "(id, name, default_base_url, default_model, auth_mode, "
-                "api_key_ciphertext, api_key_hint, is_enabled, is_default, sort_order) "
-                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                "api_key_ciphertext, api_key_hint, is_enabled, is_default, sort_order, supports_images) "
+                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
                 (
                     value.id,
                     value.name,
@@ -784,6 +1108,7 @@ class MySqlAiRepository:
                     value.is_enabled,
                     value.is_default,
                     value.sort_order,
+                    value.supports_images,
                 ),
             )
             uow.commit()
@@ -819,7 +1144,7 @@ class MySqlAiRepository:
         with self.db.unit_of_work() as uow:
             uow.fetch_all("SELECT id FROM ai_provider_catalog ORDER BY id FOR UPDATE")
             existing = uow.fetch_one(
-                "SELECT id, is_default FROM ai_provider_catalog WHERE id = %s",
+                "SELECT id, is_default, supports_images FROM ai_provider_catalog WHERE id = %s",
                 (provider_id,),
             )
             if not existing:
@@ -848,7 +1173,7 @@ class MySqlAiRepository:
             uow.execute(
                 "UPDATE ai_provider_catalog SET name = %s, default_base_url = %s, "
                 "default_model = %s, auth_mode = %s, is_enabled = %s, "
-                "is_default = %s, sort_order = %s"
+                "is_default = %s, sort_order = %s, supports_images = %s"
                 f"{credential_sql} WHERE id = %s",
                 (
                     value.name,
@@ -858,6 +1183,7 @@ class MySqlAiRepository:
                     value.is_enabled,
                     value.is_default,
                     value.sort_order,
+                    value.supports_images if "supports_images" in value.model_fields_set else existing.get("supports_images", False),
                     *credential_values,
                     provider_id,
                 ),
@@ -896,7 +1222,7 @@ class MySqlAiRepository:
     def _get_provider_catalog_entry(self, provider_id: str) -> AiProviderCatalog:
         row = self.db.fetch_one(
             "SELECT id, name, default_base_url, default_model, auth_mode, "
-            "is_enabled, is_default, sort_order, "
+            "is_enabled, is_default, sort_order, supports_images, "
             "api_key_ciphertext IS NOT NULL AS has_api_key, api_key_hint, "
             "created_at, updated_at "
             "FROM ai_provider_catalog WHERE id = %s",
@@ -911,7 +1237,7 @@ class MySqlAiRepository:
 
     def _list_provider_profiles(self, user_id: int) -> list[AiProviderProfile]:
         rows = self.db.fetch_all(
-            "SELECT id, provider, name, base_url, model, is_default, "
+            "SELECT id, provider, name, base_url, model, is_default, supports_images, "
             "api_key_ciphertext IS NOT NULL AS has_api_key, api_key_hint, created_at, updated_at "
             "FROM ai_provider_profiles WHERE user_id = %s ORDER BY is_default DESC, updated_at DESC",
             (user_id,),
@@ -958,7 +1284,7 @@ class MySqlAiRepository:
                 )
             if value.id:
                 existing = uow.fetch_one(
-                    "SELECT id FROM ai_provider_profiles "
+                    "SELECT id, supports_images FROM ai_provider_profiles "
                     "WHERE id = %s AND user_id = %s",
                     (profile_id, user_id),
                 )
@@ -977,15 +1303,15 @@ class MySqlAiRepository:
             uow.execute(
                 "INSERT INTO ai_provider_profiles "
                 "(id, user_id, provider, name, base_url, model, "
-                "api_key_ciphertext, api_key_hint, is_default) "
-                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) "
+                "api_key_ciphertext, api_key_hint, is_default, supports_images) "
+                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
                 "ON DUPLICATE KEY UPDATE provider = VALUES(provider), "
                 "name = VALUES(name), base_url = VALUES(base_url), "
                 "model = VALUES(model), "
                 "api_key_ciphertext = COALESCE(VALUES(api_key_ciphertext), "
                 "api_key_ciphertext), api_key_hint = COALESCE("
                 "VALUES(api_key_hint), api_key_hint), "
-                "is_default = VALUES(is_default)",
+                "is_default = VALUES(is_default), supports_images = VALUES(supports_images)",
                 (
                     profile_id,
                     user_id,
@@ -996,6 +1322,7 @@ class MySqlAiRepository:
                     encrypted_key,
                     key_hint,
                     value.is_default,
+                    value.supports_images if not value.id or "supports_images" in value.model_fields_set else existing.get("supports_images", False),
                 ),
             )
             uow.commit()
@@ -1021,7 +1348,7 @@ class MySqlAiRepository:
         condition = "id = %s" if profile_id else "is_default = 1"
         params = (profile_id, user_id) if profile_id else (user_id,)
         row = self.db.fetch_one(
-            "SELECT id, provider, name, base_url, model, is_default, "
+            "SELECT id, provider, name, base_url, model, is_default, supports_images, "
             "api_key_ciphertext, api_key_hint, created_at, updated_at "
             f"FROM ai_provider_profiles WHERE {condition} AND user_id = %s "
             "ORDER BY updated_at DESC LIMIT 1",
@@ -1215,23 +1542,28 @@ class MySqlAiRepository:
             (skill_id, user_id),
         )
 
-    async def edit_message(self, user_id: int, message_id: str, content: str) -> AiMessage:
+    async def edit_message(
+        self, user_id: int, message_id: str, content: str, *, expected_revision=None, conversation_id=None,
+    ) -> AiMessage:
         return await asyncio.to_thread(
             self._edit_message,
             user_id,
             message_id,
-            content,
+            content, expected_revision=expected_revision, conversation_id=conversation_id,
         )
 
-    def _edit_message(self, user_id: int, message_id: str, content: str) -> AiMessage:
+    def _edit_message(
+        self, user_id: int, message_id: str, content: str, reply_blocks=None, reply_id=None,
+        expected_revision=None, request_hash=None, conversation_id=None,
+    ) -> AiMessage:
         blocks = [AiTextBlock(text=content.strip())]
-        conversation_id = self._get_message_conversation_id(user_id, message_id)
+        conversation_id = conversation_id or self._get_message_conversation_id(user_id, message_id)
         with self.db.unit_of_work() as uow:
             # Use the same parent-row lock order as append_message so edit,
             # truncate, and append operations cannot interleave or deadlock by
             # acquiring the message and conversation rows in reverse order.
             owned = uow.fetch_one(
-                "SELECT id FROM ai_conversations "
+                "SELECT id, history_revision FROM ai_conversations "
                 "WHERE id = %s AND user_id = %s AND is_deleted = 0 "
                 "AND LEFT(id, 11) <> 'agent_conv_' FOR UPDATE",
                 (conversation_id, user_id),
@@ -1243,6 +1575,13 @@ class MySqlAiRepository:
                     status_code=404,
                 )
             require_ordinary_conversation(owned["id"])
+            if expected_revision is not None:
+                require_history_revision(int(owned["history_revision"]), expected_revision)
+            if request_hash is not None:
+                existing = uow.fetch_one("SELECT id FROM ai_messages WHERE id = %s", (reply_id,))
+                if existing:
+                    raise AiDomainError("AI_EDIT_ID_CONFLICT", "This reply ID is already in use.", status_code=409)
+                _insert_receipt(uow, reply_id, request_hash)
             row = uow.fetch_one(
                 "SELECT * FROM ai_messages "
                 "WHERE id = %s AND conversation_id = %s FOR UPDATE",
@@ -1267,6 +1606,10 @@ class MySqlAiRepository:
                 (row["conversation_id"], row["sequence"]),
             )
             uow.execute(
+                "DELETE a FROM ai_message_attachments a JOIN ai_messages m ON m.id=a.message_id "
+                "WHERE m.conversation_id=%s AND m.sequence>%s", (row["conversation_id"], row["sequence"]),
+            )
+            uow.execute(
                 "DELETE FROM ai_messages WHERE conversation_id = %s AND sequence > %s",
                 (row["conversation_id"], row["sequence"]),
             )
@@ -1281,17 +1624,27 @@ class MySqlAiRepository:
                     message_id,
                 ),
             )
+            reply = None
+            if reply_blocks is None:
+                attachments.load_metadata(uow, [row])
+            if reply_blocks is not None:
+                reply = self._insert_message(
+                    uow, owned["id"], "assistant", reply_blocks, row["sequence"] + 1, message_id=reply_id,
+                )
             uow.execute(
-                "UPDATE ai_conversations SET updated_at = CURRENT_TIMESTAMP(6) "
+                "UPDATE ai_conversations SET history_revision = history_revision + 1, updated_at = CURRENT_TIMESTAMP(6) "
                 "WHERE id = %s",
                 (row["conversation_id"],),
             )
             uow.commit()
+        if reply is not None:
+            return reply
         return AiMessage(
             id=message_id,
             conversation_id=row["conversation_id"],
             role="user",
             blocks=blocks,
+            attachments=row.get("attachments", []),
             sequence=row["sequence"],
             status=row["status"],
             created_at=row["created_at"],

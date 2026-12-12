@@ -1,27 +1,19 @@
 # Frontend Deploy
 
-The frontend is deployed via Docker, container name `my-frontend`, host port
-`8081`.
+Lighthouse serves `blog.sunworld.site` through Nginx and the Docker container
+`my-frontend` at `127.0.0.1:8081`. On 2026-11-19 the blog's public homepage
+and manifest matched that container; the apex and WWW homepages used the Stars
+static release directory. The legacy daily timer was inactive and masked.
+
+The release Nginx template serves the prerendered homepage at `/`. Every article request, including its direct `.html` path, requests the current public document from the API. Its title, metadata and body come from the same revision. Nginx includes the current frontend image’s module entry and styles from the internal SSI fragment `/_article-app-head.html`. Withdrawal returns HTTP 404, and upstream failures propagate to the reader. The sitemap index links static public pages and a live article sitemap. For a self-hosted runtime, set `BLOG_PUBLIC_API_ORIGIN` to an absolute HTTP(S) base reachable from the Nginx container, such as `http://api:8000/gateway/api/`. The entrypoint separates the origin and optional path prefix for article and sitemap requests. Set `VITE_BASE_URL` independently to the address the browser uses (for example `/api` behind an ingress). Without an explicit upstream, source builds retain a configured absolute browser API base, otherwise the default is `https://api.sunworld.site`. Default builds generate the homepage, privacy page, SPA shell, article app head and static sitemap without calling the API. To opt into article HTML snapshots, set `SUN_WORLD_SSG_API_BASE_URL` explicitly. A snapshot build fails if the article list is unavailable or inconsistent. Production readiness and withdrawal checks still use the live API. The Actions packaging job takes the API base from the verified browser artifact manifest and stores it in the image. Article readiness checks use the upstream configured in each active and incoming frontend. The browser artifact verifier, prerenderer and Nginx entrypoint use the same base-URL grammar. Prefixes can include `/@tenant`, `/team+beta`, UTF-8 path segments and existing percent escapes. Use percent escapes for other reserved characters. Credentials, query parameters and fragments are rejected. Image packaging runs the actual entrypoint and `nginx -t` with the baked-in upstream, resolving its hostname to loopback inside the offline smoke container.
+
+When deploying the API, the workflow checks each affected frontend against the local API candidate. The default local ingress is `https://api.sunworld.site`. When another HTTPS gateway routes to this same backend, list its base URL in `/home/lighthouse/.config/blog_end/local-article-api-bases`, one per line. For example, `https://edge.example/gateway/local` covers that exact path and its descendants. An independently hosted upstream is checked when activating its frontend. An API-only rollout checks the frontends that use the local API.
 
 ## Manual Deploy
 
-```bash
-cd /home/lighthouse/blog/sun-world
-docker build --no-cache -t blog-front:latest .
-docker rm -f my-frontend || true
-docker run -d --restart unless-stopped --name my-frontend -p 8081:80 blog-front:latest
-```
-
-## Auto Deploy
-
-The systemd timer `sun-world-auto-deploy.timer` auto-builds from `origin/main`
-daily at 03:30 CST.
-
-```bash
-sudo systemctl status sun-world-auto-deploy.timer
-sudo systemctl start sun-world-auto-deploy.service
-sudo tail -100 /var/log/sun-world-auto-deploy.log
-```
+Dispatch the GitHub Actions workflow for the intended image and target. The
+remote job verifies the existing blog origin before switching containers, and
+retains the previous container during release verification.
 
 ## GitHub Actions Deploy
 
@@ -110,7 +102,7 @@ server.
    live network. Lighthouse syncs `/home/lighthouse/blog/sun-world` to
    `origin/main`, repeats the checkout and artifact checks, and packages
    `sun-world-frontend:<git-sha>` with the reviewed runtime Dockerfile and Nginx
-   config from that checkout.
+   config extracted from the requested commit.
 6. `build-api` runs only when API-related files changed, SSHes to Lighthouse,
    syncs `/home/lighthouse/blog/sun-world` to `origin/main`, and builds
    `sun-world-api:<git-sha>` locally on the server with SSH keepalive enabled.
@@ -127,7 +119,7 @@ server.
    `identity-20260829` manual path runs only its acknowledged scoped apply and
    post-apply validate.
 11. If both changed, both local images are built before the deploy job performs
-   both switches in one server session. Full mode retains the normal order. In
+   both switches in one server session. Full mode checks the new API first and keeps both original containers until joint verification succeeds. In
    the scoped identity path, the workflow preserves and stops the active
    `sun-world-api` Docker container under a failure-restoring trap, finishes
    schema apply/validate, candidate/public QQ-only assertions, and local/public
@@ -216,9 +208,11 @@ trust whatever key the live connection presents.
 This path does not require GitHub to push an image to Tencent TCR, and it does
 not require Lighthouse to pull an image from GHCR. Lighthouse still needs Git
 access: both image jobs retain `git fetch --prune origin main`,
-`git pull --ff-only origin main`, a commit-SHA equality check, and clean-checkout
-checks before using repository deployment files. The API image continues to be
+`git pull --ff-only origin main`, an ancestry check for the requested SHA on origin/main, and clean-checkout
+checks before extracting build inputs with `git archive "$IMAGE_TAG"`. The API image continues to be
 built from source on Lighthouse.
+
+The production concurrency group uses `queue: max` to retain multiple pending releases. Each image still uses its own reviewed commit even when the server checkout has already advanced. [GitHub Actions concurrency](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)
 
 The frontend and API build jobs share a server-side lock file at
 `/tmp/sun-world-docker-build.lock` while syncing the repo and packaging or
@@ -300,12 +294,21 @@ Rollback example:
 4. Set `target` to `web`, `api`, or `all`.
 5. Set `image_tag` to the last known good commit SHA.
 
+The workflow inspects the candidate image’s Nginx configuration before cutover. Older static images use their recorded homepage and manifest. Static candidates that contain archived article files under `blog/` or article URLs in their sitemap are rejected before cutover because they can serve withdrawn content. Choose an image with live visibility checks or a static shell without those snapshots. Every newly activated target must serve the linked ICP filing number in its homepage HTML. Visibility-gated images require the visibility and sitemap endpoints. Live-document images also require the document endpoint and a module entry in the SSI fragment. Only explicit `deploy-existing` runs may select a historical protocol. If the old API lacks an endpoint the current frontend requires, roll the frontend back first, then the API. Follow the [database recovery procedure](../../apps/api/README.md#博客正文版本与恢复) before switching to an older article reader.
+
 ## Verification
 
 ```bash
-curl -I https://sunworld.site
-curl -I https://www.sunworld.site
+curl -fsS https://blog.sunworld.site/build-manifest.json | sha256sum
+sudo docker exec my-frontend sha256sum /usr/share/nginx/html/build-manifest.json
 ```
+
+The deployment reads the candidate manifest from the immutable image ID and
+requires its application identifier to be `@sun-world/blog`. After cutover the
+running container must use that image ID. Both local port 8081 and the public
+blog origin must serve the candidate manifest byte-for-byte and return an HTML
+homepage matching the container's index or SPA shell. This also supports
+`deploy-existing` for earlier releases containing the blog manifest.
 
 ## Browser Cache Policy
 

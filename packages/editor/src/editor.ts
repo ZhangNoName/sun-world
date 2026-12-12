@@ -16,6 +16,8 @@ import { NodeInfo } from './elements/ele.type'
 import { CursorManager } from './cursor/cursorManager'
 import { ControlManager } from './controlHandle/controlManager'
 import type { HistoryState } from './history/command'
+import type { LayerDirection } from './history/layerOrder'
+import { frameArtwork, renderDocumentPng } from './render/artwork'
 import type { DocumentRepository } from './persistence/documentRepository'
 import { LocalStorageDocumentRepository } from './persistence/localStorageDocumentRepository'
 
@@ -96,7 +98,11 @@ export class SWEditor {
     this.viewportCleanup = this.viewportState.on(() => this.renderer.render())
     this.ready = this.elementManager
       .loadDocument(this.repository, this.documentId)
-      .then(() => this.renderer.render())
+      .then((loaded) => {
+        if (this.disposed) return
+        if (loaded) frameArtwork(this.elementManager, this.viewportState)
+        this.renderer.render()
+      })
 
     // 注意：事件处理已由 EventManager 统一管理，不需要在这里重复绑定
     // this.bindEvents(options.containerElement)
@@ -233,6 +239,23 @@ export class SWEditor {
   }
   public deleteSelectedElement() {
     return this.elementManager.deleteSelectedElements()
+  }
+  public canMoveSelection(direction: LayerDirection) {
+    return this.elementManager.canMoveSelection(direction)
+  }
+  public moveSelection(direction: LayerDirection) {
+    return this.elementManager.moveSelection(direction)
+  }
+  public exportSnapshot() {
+    return this.elementManager.exportSnapshot()
+  }
+  public importSnapshot(input: unknown) {
+    return this.elementManager.importSnapshot(input, () =>
+      frameArtwork(this.elementManager, this.viewportState)
+    )
+  }
+  public exportPng(): Promise<Blob> {
+    return renderDocumentPng(this.elementManager)
   }
   public undo() {
     return this.elementManager.undo()

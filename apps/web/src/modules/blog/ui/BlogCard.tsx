@@ -21,13 +21,10 @@ export function BlogCard(props: BlogCardProps) {
           <SunIcon name="calendar" size={16} />
           {props.lastUpdateTime}
         </span>
-        <span>
-          <SunIcon name="message-circle" size={16} />
-          {props.commentNum}
-        </span>
+        <span>{props.viewNum ?? 0} 次阅读</span>
         <span>
           <SunIcon name="file-text" size={16} />
-          {props.byteNum}
+          {props.byteNum || '—'} 字
         </span>
       </div>
       <h2 className="z-blog-card__title">{props.title}</h2>

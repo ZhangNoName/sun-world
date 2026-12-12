@@ -12,11 +12,17 @@ const links = [
   ['edit', '/new_article', '撰写文章'],
 ] as const
 
+const clockFormat = new Intl.DateTimeFormat('zh-CN', {
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+  hourCycle: 'h23',
+})
+
 export function Header() {
   const [time, setTime] = useState('')
   useEffect(() => {
-    const update = () =>
-      setTime(new Date().toLocaleTimeString('zh-CN', { hour12: false }))
+    const update = () => setTime(clockFormat.format(new Date()))
     update()
     const timer = window.setInterval(update, 1000)
     return () => window.clearInterval(timer)
@@ -44,7 +50,9 @@ export function Header() {
         <ThemeSwitch />
         <Avator />
       </nav>
-      <time>{time}</time>
+      <time className="header-clock" dateTime={time || undefined}>
+        {time}
+      </time>
     </header>
   )
 }

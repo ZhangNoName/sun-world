@@ -1,0 +1,16 @@
+.blog-comments {
+  margin-block-start: var(--space-6);
+  padding-block: var(--space-4);
+  border-top: 1px solid var(--border-default);
+  overflow-wrap: anywhere;
+}
+.blog-comments form {
+  display: grid;
+  gap: var(--space-3);
+}
+.blog-comments__item {
+  margin-block: var(--space-4);
+}
+.blog-comments__item p {
+  white-space: pre-wrap;
+}

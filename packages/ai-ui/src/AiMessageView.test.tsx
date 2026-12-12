@@ -14,6 +14,71 @@ const message: AiUiMessage = {
 const actions = { onEdit: vi.fn(), onRegenerate: vi.fn(), onFeedback: vi.fn() }
 
 describe('AiMessageView', () => {
+  it('only downloads acknowledged files and lets the user retry a failed download', async () => {
+    const user = userEvent.setup()
+    const download = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce(undefined)
+    const props = {
+      ...actions,
+      onDownloadAttachment: download,
+      message: {
+        ...message,
+        attachments: [
+          { filename: '日记.md', media_type: 'text/markdown', size: 24 },
+          { filename: 'sky.png', media_type: 'image/png', size: 9499 },
+        ],
+      },
+    }
+    const { rerender } = render(
+      <AiMessageView
+        {...props}
+        message={{ ...props.message, filesPending: true }}
+      />
+    )
+    const image = screen.getByRole('button', { name: '下载附件 sky.png' })
+    expect(image).toBeDisabled()
+    expect(image).toHaveTextContent('待确认')
+    expect(screen.getByRole('button', { name: '编辑消息' })).toBeDisabled()
+    rerender(<AiMessageView {...props} />)
+    expect(screen.getByTitle('日记.md')).toHaveTextContent('24 B')
+    expect(image).toHaveTextContent('9.3 KiB')
+    await user.click(image)
+    expect(download).toHaveBeenCalledWith(message.id, 1)
+    expect(screen.getByRole('alert')).toHaveTextContent('下载失败')
+    await user.click(image)
+    expect(download).toHaveBeenCalledTimes(2)
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('shows the reported model and a recoverable feedback error next to the reply', async () => {
+    const user = userEvent.setup()
+    const onFeedback = vi.fn()
+    render(
+      <AiMessageView
+        {...actions}
+        onFeedback={onFeedback}
+        message={{
+          ...message,
+          role: 'assistant',
+          model: 'actual-model',
+          feedback: 'dislike',
+          feedbackError: true,
+        }}
+      />
+    )
+
+    expect(screen.getByText('actual-model')).toBeVisible()
+    expect(screen.getByRole('alert')).toHaveTextContent('反馈未保存')
+    expect(screen.getByRole('button', { name: '踩' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    )
+    await user.click(screen.getByRole('button', { name: '赞' }))
+    expect(onFeedback).toHaveBeenCalledWith(message.id, 'like')
+  })
+
   it('disables editing an earlier user message during a run', () => {
     render(<AiMessageView message={message} busy {...actions} />)
     expect(screen.getByRole('button', { name: '编辑消息' })).toBeDisabled()

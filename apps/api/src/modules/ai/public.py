@@ -17,6 +17,7 @@ from .schemas import AiProviderCatalog, AiProviderCatalogInput
 from .errors import AiDomainError
 from .service import AiService
 from .run_metrics import AiRunMetricsSnapshot
+from .run_outcomes import AiRunOutcomes
 
 
 def get_ai_run_metrics_snapshot() -> AiRunMetricsSnapshot:
@@ -58,5 +59,5 @@ __all__ = [
     'ProviderConfig', 'AiStreamEvent', 'encode_sse_event', 'is_counted_model_proxy',
     'create_keyless_validation_proxy', 'create_blog_qa_proxy',
     'AiService', 'AiProviderCatalog', 'AiProviderCatalogInput', 'AiDomainError',
-    'AiRunMetricsSnapshot', 'get_ai_run_metrics_snapshot',
+    'AiRunMetricsSnapshot', 'get_ai_run_metrics_snapshot', 'AiRunOutcomes',
 ]

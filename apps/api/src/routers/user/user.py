@@ -36,7 +36,7 @@ def get_user_management_service(auth: AuthManager = Depends(get_auth_manager),
 
 # 创建新用户
 @router.post("/", status_code=status.HTTP_201_CREATED, response_model=ApiResponse[UserCreateResult], dependencies=[Depends(require_admin_audit)])
-async def create_user(
+def create_user(
     user: User,
     request: Request,
     service: AdminManagementService = Depends(get_user_management_service),
@@ -129,7 +129,7 @@ async def get_users_paginated(
 
 # 删除指定用户
 @router.delete("/{user_id}", response_model=ApiResponse[bool], dependencies=[Depends(require_admin_audit)])
-async def delete_user(user_id: str, request: Request, service: AdminManagementService = Depends(get_user_management_service),
+def delete_user(user_id: str, request: Request, service: AdminManagementService = Depends(get_user_management_service),
                       audit: AdminAuditContext = Depends(require_admin_audit)):
     """
     停用指定 ID 的用户

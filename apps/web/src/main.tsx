@@ -50,7 +50,9 @@ const syncHead = (state: typeof router.state) => {
   const meta = (
     leaf?.route.handle as { meta?: Record<string, unknown> } | undefined
   )?.meta
-  syncDocumentHeadFromRouteMeta(meta ?? {}, state.location.pathname)
+  if (!meta?.pageManagesHead) {
+    syncDocumentHeadFromRouteMeta(meta ?? {}, state.location.pathname)
+  }
 }
 syncHead(router.state)
 const cleanupHead = router.subscribe(syncHead)

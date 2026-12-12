@@ -54,6 +54,7 @@ def default_entries() -> list[dict[str, object]]:
         regular("dist/index.html", b"<html>index</html>"),
         directory("dist/assets"),
         regular("dist/spa.html", b"<html>spa</html>"),
+        regular("dist/_article-app-head.html", b"<script type=module></script>"),
     ]
 
 
@@ -178,6 +179,16 @@ class FrontendRuntimeArtifactTest(unittest.TestCase):
             self._verify(document, **expected_overrides)
         self.assertFalse(self.output.exists())
 
+    def test_packaged_base_matches_the_article_upstream_grammar(self) -> None:
+        document = self._prepare()
+        base = "https://example.test/@tenant/team+beta/中文/"
+        document["build"]["vite_base_url"] = base + "?invalid=1"
+        self.manifest.write_text(json.dumps(document))
+        self._assert_rejected(document)
+        document["build"]["vite_base_url"] = base
+        self.manifest.write_text(json.dumps(document))
+        self._verify(document)
+
     def test_valid_artifact_is_atomically_unpacked_with_safe_modes(self) -> None:
         document = self._prepare()
 
@@ -197,6 +208,7 @@ class FrontendRuntimeArtifactTest(unittest.TestCase):
             sorted(path.relative_to(self.output).as_posix() for path in self.output.rglob("*")),
             [
                 "dist",
+                "dist/_article-app-head.html",
                 "dist/assets",
                 "dist/assets/app.js",
                 "dist/index.html",
@@ -432,6 +444,7 @@ class FrontendRuntimeArtifactTest(unittest.TestCase):
 
     def test_required_entrypoints_and_assets_directory_are_enforced(self) -> None:
         invalid_entry_sets = [
+            [entry for entry in default_entries() if entry["name"] != "dist/_article-app-head.html"],
             [directory("dist"), regular("dist/spa.html", b"spa"), directory("dist/assets")],
             [directory("dist"), regular("dist/index.html", b"index"), directory("dist/assets")],
             [

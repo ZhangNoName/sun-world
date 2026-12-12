@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import test from 'node:test'
 
 import { run } from '../src/cli.mjs'
 import {
   buildAdapterCommand,
+  buildDoctorCommand,
   createAdapterCommandBuilder,
   commandPreview,
 } from '../src/integrations/adapters.mjs'
@@ -121,7 +125,7 @@ test('validates the complete manifest boundary before registration', () => {
 test('keeps existing manifest and command imports compatible', () => {
   assert.deepEqual(
     listIntegrationManifests().map((manifest) => manifest.adapterId),
-    ['feishu', 'zhihu']
+    ['feishu', 'metaphysics', 'zhihu']
   )
   assert.equal(getIntegrationManifest('feishu').adapterId, 'feishu')
   assert.equal(getCapability('zhihu', 'hot.list').effect, 'read')
@@ -167,7 +171,8 @@ test('projects list and inspect output to the safe backend wire contract', async
       },
     ],
   })
-  assert.deepEqual(getIntegrationConnector('zhihu'), connectors[1])
+  assert.deepEqual(getIntegrationConnector('metaphysics'), connectors[1])
+  assert.deepEqual(getIntegrationConnector('zhihu'), connectors[2])
 
   const listOutput = []
   const inspectOutput = []
@@ -211,6 +216,158 @@ test('builds fixed Zhihu argv and removes sensitive values from previews', () =>
   ])
   assert.equal(JSON.stringify(preview).includes(query), false)
   assert.equal(preview.executable, '/opt/zhihu-cli')
+})
+
+test('runs the reviewed metaphysics module with the original JSON on stdin only', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'sun-metaphysics-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const binary = join(dir, 'fixture.mjs')
+  const inputFile = join(dir, 'private.json')
+  const input = '{"lines":[9,7,7,7,7,7], "private":"only-on-stdin"}'
+  await writeFile(inputFile, input)
+  await writeFile(
+    binary,
+    `#!/usr/bin/env node
+import { readFileSync } from 'node:fs'
+console.log(JSON.stringify({ argv: process.argv.slice(2), stdin: readFileSync(0, 'utf8') }))
+`,
+    { mode: 0o700 }
+  )
+
+  const args = [
+    'metaphysics',
+    'iching.calculate',
+    '--binary',
+    binary,
+    '--input-file',
+    inputFile,
+  ]
+  const preview = []
+  await run(['integrations', 'preview', ...args], captureStdout(preview))
+  const argumentNames = JSON.parse(preview.join('')).data.argumentNames
+  assert.deepEqual(argumentNames, ['iching', '--input', '-'])
+  assert.equal(preview.join('').includes('only-on-stdin'), false)
+  assert.equal(preview.join('').includes(inputFile), false)
+
+  const result = []
+  await run(['integrations', 'run', ...args], captureStdout(result))
+  assert.deepEqual(JSON.parse(result.join('')).data, {
+    argv: argumentNames,
+    stdin: input,
+  })
+  const damaged = Buffer.from(input.replace('only-on-stdin', 'x'))
+  damaged[damaged.indexOf('"x"') + 1] = 0xff
+  await writeFile(inputFile, damaged)
+  await assert.rejects(
+    run(['integrations', 'run', ...args], captureStdout([])),
+    /valid UTF-8/
+  )
+})
+
+test('metaphysics doctor requires the almanac fields used by chat', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'sun-metaphysics-doctor-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const binary = join(dir, 'fixture.mjs')
+  const probe = buildDoctorCommand('metaphysics', binary)
+  assert.deepEqual(probe.argumentsList, ['daily', '--input', '-'])
+  assert.deepEqual(JSON.parse(probe.stdin), {
+    date: '2000-01-01',
+    timezone: 'Asia/Shanghai',
+  })
+  const almanac = {
+    id: 'almanac',
+    summary: '日辰参考',
+    data: { lunar_date: '冬月廿五', yi: ['出行'], ji: [] },
+  }
+  const response = {
+    ok: true,
+    module: 'daily',
+    schema_version: '1.0',
+    data: { ...JSON.parse(probe.stdin), fortune: { methods: [almanac] } },
+  }
+  const doctor = async () => {
+    await writeFile(
+      binary,
+      `#!/usr/bin/env node\nprocess.stdin.resume()\nconsole.log(${JSON.stringify(JSON.stringify(response))})\n`,
+      { mode: 0o700 }
+    )
+    const output = []
+    await run(
+      ['integrations', 'doctor', 'metaphysics', '--binary', binary],
+      captureStdout(output)
+    )
+    return JSON.parse(output.join(''))
+  }
+  assert.equal((await doctor()).status, 'succeeded')
+  response.data.fortune.methods = [
+    { ...almanac, data: { lunar_date: '冬月廿五', yi: [], ji: '安葬' } },
+  ]
+  await assert.rejects(doctor(), /不兼容.*请更新/)
+  delete response.data.fortune
+  await assert.rejects(doctor(), /不兼容.*请更新/)
+})
+
+test('allows detailed cycles output above 2 MiB while bounding other modules', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'sun-metaphysics-cycles-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const binary = join(dir, 'fixture.mjs')
+  await writeFile(
+    binary,
+    `#!/usr/bin/env node
+import { readFileSync } from 'node:fs'
+const { size } = JSON.parse(readFileSync(0, 'utf8'))
+console.log(JSON.stringify({ detail: 'x'.repeat(size) }))
+`,
+    { mode: 0o700 }
+  )
+  const execute = async (capability, input) => {
+    const output = []
+    await run(
+      [
+        'integrations',
+        'run',
+        'metaphysics',
+        capability,
+        '--binary',
+        binary,
+        '--input-json',
+        JSON.stringify(input),
+      ],
+      captureStdout(output)
+    )
+    return JSON.parse(output.join('')).data
+  }
+  const size = 2_132_540
+  assert.equal(
+    (await execute('cycles.calculate', { year: 2036, size })).detail.length,
+    size
+  )
+  await assert.rejects(
+    execute('route.calculate', { request: '岁运', size }),
+    /output exceeded/
+  )
+  await assert.rejects(
+    execute('cycles.calculate', { year: 2036, size: 8 * 1024 * 1024 }),
+    /output exceeded/
+  )
+})
+
+test('limits metaphysics stdin and accepts only registered modules', () => {
+  const options = { binaryPath: '/opt/metaphysics' }
+  const build = (id, input) =>
+    buildAdapterCommand('metaphysics', id, input, options)
+  assert.throws(
+    () => build('shell.calculate', {}),
+    /Unknown metaphysics capability/
+  )
+  assert.throws(
+    () => build('palm.calculate', { hand: 'left' }),
+    /requires the lines field/
+  )
+  assert.throws(
+    () => build('route.calculate', { request: '界'.repeat(350000) }),
+    /at most 1 MiB/
+  )
 })
 
 test('matches the official Zhihu count and hot-list boundaries', () => {

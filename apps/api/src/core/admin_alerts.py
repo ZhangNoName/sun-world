@@ -28,8 +28,11 @@ def build_admin_alerts_snapshot(
     )
     warning_count = sum(1 for alert in alerts if alert.get("severity") == "warning")
     critical_count = sum(1 for alert in alerts if alert.get("severity") == "critical")
+    vitals = (rum_snapshot or {}).get("web_vitals") or {}
     return {
         "generated_at": datetime.now(timezone.utc),
+        "request_samples": (request_snapshot or {}).get("total_requests", 0),
+        "vital_samples": sum(v.get("count", 0) for v in vitals.values() if isinstance(v, Mapping)),
         "alerts": alerts,
         "alert_count": len(alerts),
         "warning_count": warning_count,

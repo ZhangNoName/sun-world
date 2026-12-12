@@ -90,5 +90,6 @@ class ResetPasswordRequest(BaseModel):
 
 
 class ResetPasswordModel(BaseModel):
-    token: str = Field(min_length=1, max_length=2048)
+    token: str = Field(min_length=20, max_length=160, description="本次找回请求的 challenge_id")
+    code: str = Field(pattern=r"^[0-9]{6}$")
     new_password: str = Field(min_length=8, max_length=128)

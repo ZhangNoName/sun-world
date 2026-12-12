@@ -381,6 +381,28 @@ test('actual TERM-ignoring owned processes retain TERM and KILL denial stages', 
   }
 })
 
+test('a transient group probe failure after KILL waits for confirmed removal', async (t) => {
+  const fixture = await owned(t, { mode: 'ignore-term' })
+  const handle = await fixture.start()
+  let failNextProbe = false
+  t.mock.method(process, 'kill', (pid, signal) => {
+    if (pid === -fixture.pid && signal === 'SIGKILL') failNextProbe = true
+    if (pid === -fixture.pid && signal === 0 && failNextProbe) {
+      failNextProbe = false
+      throw fault('EPERM')
+    }
+    return realKill(pid, signal)
+  })
+  await bounded(handle.stop())
+  await assert.rejects(handle.done, { message: 'AGENT_EXECUTION_FAILED' })
+  assert.equal(absent(fixture.pid), true)
+  assert.equal(handle.cleanupDiagnostics().events[0].stage, 'group_probe')
+  assert.equal(
+    handle.cleanupDiagnostics().events.at(-1).stage,
+    'recovery_confirmed'
+  )
+})
+
 test('continued group observation is not treated as ESRCH or allowed to settle done', async (t) => {
   const fixture = await owned(t, { mode: 'ignore-term' })
   const handle = await fixture.start()

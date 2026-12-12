@@ -24,7 +24,7 @@ class BlogPublicQueriesTests(unittest.TestCase):
     def setUp(self):
         self.db = Mock()
         self.db.fetch_one.return_value = metadata()
-        self.db.fetch_all.return_value = []
+        self.db.fetch_all.return_value = [metadata()]
         self.mongo = MagicMock()
         self.mongo.find_one.return_value = {"blogId": 1, "content": "公开正文"}
         self.mongo.db.__getitem__ = Mock(return_value=Mock())
@@ -44,7 +44,7 @@ class BlogPublicQueriesTests(unittest.TestCase):
             (metadata(), {}, False),
         ):
             with self.subTest(row=row, body=body):
-                self.db.fetch_one.return_value = row
+                self.db.fetch_all.return_value = [row] if row else []
                 self.mongo.find_one.return_value = body
                 response = client.get("/blogs/1").json()
                 if visible:
@@ -55,10 +55,10 @@ class BlogPublicQueriesTests(unittest.TestCase):
                     with self.assertRaises(BlogPublicNotFound):
                         self.tools.read_public(Principal(), {"article_id": 1})
         self.db.execute.assert_not_called()
-        self.assertIn("COALESCE(is_deleted, 0) = 0", self.db.fetch_one.call_args.args[0])
+        self.assertIn("COALESCE(is_deleted, 0) = 0", self.db.fetch_all.call_args.args[0])
 
     def test_search_batches_body_existence_without_refilling_sparse_page(self):
-        self.db.fetch_all.side_effect = [[metadata(1), metadata(2)], []]
+        self.db.fetch_all.return_value = [metadata(1), metadata(2)]
         self.db.fetch_one.return_value = {"count": 8}
         collection = self.mongo.db["blogs"]
         collection.find.return_value = [{"blogId": 2}]
@@ -70,12 +70,31 @@ class BlogPublicQueriesTests(unittest.TestCase):
             {"_id": 0, "blogId": 1},
         )
         self.mongo.find_one.assert_not_called()
-        self.assertEqual(self.db.fetch_all.call_count, 2)
+        self.assertEqual(self.db.fetch_all.call_count, 1)
+
+    def test_search_checks_versioned_bodies_without_falling_back_to_legacy_documents(self):
+        self.db.fetch_all.return_value = [
+            {**metadata(1), "body_revision": "A", "tag_id": 3},
+            {**metadata(1), "body_revision": "A", "tag_id": 4},
+            {**metadata(2), "body_revision": "B", "tag_id": None},
+            metadata(3),
+        ]
+        self.db.fetch_one.return_value = {"count": 3}
+        legacy, versions = Mock(), Mock()
+        self.mongo.db.__getitem__.side_effect = {"blogs": legacy, "blog_body_versions": versions}.__getitem__
+        legacy.find.return_value = [{"blogId": 3}]
+        versions.find.return_value = [{"_id": "A"}]
+        result = self.queries.list_page(Principal(), 1, 3)
+        self.assertEqual([(row.id, row.tag) for row in result["list"]], [(1, [3, 4]), (3, [])])
+        self.assertEqual(result["total"], 3)
+        versions.find.assert_called_once_with(
+            {"_id": {"$in": ["A", "B"]}, "content": {"$type": "string"}}, {"_id": 1},
+        )
+        self.mongo.find_one.assert_not_called()
 
     def test_search_reports_truncation_and_bounds_serialized_result(self):
-        self.db.fetch_all.side_effect = [
-            [{**metadata(i), "title": "\x00" * 600, "abstract": "\x00" * 3000} for i in range(1, 11)],
-            [],
+        self.db.fetch_all.return_value = [
+            {**metadata(i), "title": "\x00" * 600, "abstract": "\x00" * 3000} for i in range(1, 11)
         ]
         self.db.fetch_one.return_value = {"count": 10}
         self.mongo.db["blogs"].find.return_value = [{"blogId": i} for i in range(1, 11)]
@@ -90,7 +109,7 @@ class BlogPublicQueriesTests(unittest.TestCase):
         self.assertEqual(first.content_bytes, 18000)
         self.assertLessEqual(first.returned_bytes, 16384)
         self.assertEqual(first.returned_bytes, len(first.content.encode("utf-8")))
-        self.db.fetch_one.return_value = {**metadata(), "title": "新标题"}
+        self.db.fetch_all.return_value = [{**metadata(), "title": "新标题"}]
         second = self.tools.read_public(Principal(), {"article_id": 1})
         self.assertNotEqual(first.content_hash, second.content_hash)
 
@@ -100,6 +119,7 @@ class BlogPublicQueriesTests(unittest.TestCase):
         with self.assertRaises(AuthorizationDenied):
             self.queries.read(Principal(kind="service"), 1)
         self.db.fetch_one.assert_not_called()
+        self.db.fetch_all.assert_not_called()
 
     def test_tool_identity_and_invalid_inputs_are_rejected_before_query(self):
         for arguments in ({"article_id": 1, "user_id": 9}, {"article_id": True}, {"article_id": "1"}):
@@ -109,6 +129,7 @@ class BlogPublicQueriesTests(unittest.TestCase):
             with self.subTest(arguments=arguments), self.assertRaises(ValidationError):
                 self.tools.search_public(Principal(), arguments)
         self.db.fetch_one.assert_not_called()
+        self.db.fetch_all.assert_not_called()
 
 
 if __name__ == "__main__":

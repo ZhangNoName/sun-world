@@ -32,6 +32,7 @@ describe('BlogHomeFeed', () => {
         total_view_num: 0,
       },
       loading: false,
+      statsFailed: false,
       loaded: false,
       loadBlogBaseData: vi.fn().mockResolvedValue(undefined),
     })
@@ -42,6 +43,7 @@ describe('BlogHomeFeed', () => {
       items: [],
       loading: false,
       total: 0,
+      failedPage: null,
       hasMore: false,
       keyword: '',
       sortBy: 'updated_at',
@@ -61,6 +63,7 @@ describe('BlogHomeFeed', () => {
       screen.getByRole('button', { name: '切换为瀑布流布局' })
     ).toBeVisible()
     expect(screen.queryByRole('searchbox', { name: '搜索博客' })).toBeNull()
+    expect(screen.queryByRole('combobox')).toBeNull()
   })
 
   it('opens search, cycles sorting and toggles the article layout', async () => {
@@ -69,6 +72,7 @@ describe('BlogHomeFeed', () => {
       items: [],
       loading: false,
       total: 0,
+      failedPage: null,
       hasMore: false,
       keyword: '',
       sortBy: 'updated_at',
@@ -123,6 +127,7 @@ describe('BlogHomeFeed', () => {
       ],
       loading: false,
       total: 1,
+      failedPage: null,
       hasMore: false,
       keyword: '',
       sortBy: 'updated_at',
@@ -171,7 +176,7 @@ describe('BlogHomeFeed', () => {
     }
 
     vi.stubGlobal('IntersectionObserver', IntersectionObserverMock)
-    vi.mocked(useBlogList).mockReturnValue({
+    const list: ReturnType<typeof useBlogList> = {
       items: [
         {
           id: 10,
@@ -186,6 +191,7 @@ describe('BlogHomeFeed', () => {
       ],
       loading: false,
       total: 24,
+      failedPage: null,
       hasMore: true,
       keyword: '',
       sortBy: 'updated_at',
@@ -193,9 +199,10 @@ describe('BlogHomeFeed', () => {
       loadFirstPage: vi.fn().mockResolvedValue(undefined),
       loadMore,
       updateQuery: vi.fn().mockResolvedValue(undefined),
-    })
+    }
+    vi.mocked(useBlogList).mockReturnValue(list)
 
-    const { container, unmount } = render(
+    const { container, unmount, rerender } = render(
       <MemoryRouter>
         <div className="app-container">
           <BlogHomeFeed />
@@ -219,8 +226,22 @@ describe('BlogHomeFeed', () => {
     })
 
     expect(loadMore).toHaveBeenCalledTimes(1)
-    unmount()
+    vi.mocked(useBlogList).mockReturnValue({
+      ...list,
+      failedPage: 2,
+    })
+    rerender(
+      <MemoryRouter>
+        <BlogHomeFeed />
+      </MemoryRouter>
+    )
     expect(disconnect).toHaveBeenCalledTimes(1)
+    expect(observe).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole('alert')).toHaveTextContent('下一页加载失败')
+    expect(screen.getByRole('link', { name: '图搜索入门' })).toBeVisible()
+    await userEvent.click(screen.getByRole('button', { name: '重试' }))
+    expect(loadMore).toHaveBeenCalledTimes(2)
+    unmount()
   })
 })
 

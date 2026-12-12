@@ -4,6 +4,7 @@ import { join, resolve } from 'node:path'
 import {
   buildApiUrl,
   extractApiData,
+  readPublicArticleList,
   renderArticlePageHtml,
   renderHomePageHtml,
   renderPrivacyPolicyPageHtml,
@@ -17,33 +18,43 @@ const repoRoot = resolve(import.meta.dirname, '..')
 const distDir = join(repoRoot, 'apps/web/dist')
 const distIndexPath = join(distDir, 'index.html')
 const distSpaPath = join(distDir, 'spa.html')
-const apiBaseUrl =
-  process.env.SUN_WORLD_SSG_API_BASE_URL ||
-  process.env.VITE_BASE_URL ||
-  'https://api.sunworld.site'
+// Production serves current article documents and the article sitemap from the API.
+// Only explicit snapshot builds need network access.
+const apiBaseUrl = process.env.SUN_WORLD_SSG_API_BASE_URL?.trim()
 
 async function main() {
   const indexHtml = await readFile(distIndexPath, 'utf8')
-  const articles = await loadPublicArticles().catch((error) => {
-    console.warn(
-      `[ssg] Public article prerender skipped: ${formatError(error)}`
-    )
-    return []
-  })
 
   await writeSpaShell(indexHtml)
+  await writeArticleAppHead(indexHtml)
   await writeHomepage(indexHtml)
   await writePrivacyPolicy(indexHtml)
+  await writeSitemap()
+  const articles = apiBaseUrl ? await loadPublicArticles() : []
   await writeArticlePages(indexHtml, articles)
-  await writeSitemap(articles)
 
   console.log(
-    `[ssg] Generated public pages: home, /home, /privacy, ${articles.length} article page(s), spa.html, sitemap.xml`
+    `[ssg] Generated public pages: home, /home, /privacy, ${articles.length} article page(s), spa.html, sitemap-pages.xml`
   )
 }
 
 async function writeSpaShell(indexHtml) {
   await writeFile(distSpaPath, indexHtml)
+}
+
+// Keep the theme bootstrap, Vite entry, preloads and CSS bound to the running
+// frontend image. The API supplies the document-specific metadata and content.
+async function writeArticleAppHead(indexHtml) {
+  const head = indexHtml.match(/<head>([\s\S]*?)<\/head>/i)?.[1] ?? ''
+  const tags =
+    head.match(/<script\b[^>]*>[\s\S]*?<\/script>|<link\b[^>]*>/gi) ?? []
+  if (!tags.some((tag) => /<script\b[^>]*type="module"/i.test(tag))) {
+    throw new Error('Article document is missing its built application entry')
+  }
+  await writeFile(
+    join(distDir, '_article-app-head.html'),
+    tags.filter((tag) => !/rel="canonical"/i.test(tag)).join('\n')
+  )
 }
 
 async function writeHomepage(indexHtml) {
@@ -72,22 +83,27 @@ async function writeArticlePages(indexHtml, articles) {
   }
 }
 
-async function writeSitemap(articles) {
-  const sitemap = renderSitemapXml(toSitemapEntries(articles))
-  await writeFile(join(distDir, 'sitemap.xml'), sitemap)
+async function writeSitemap() {
+  await writeFile(
+    join(distDir, 'sitemap-pages.xml'),
+    renderSitemapXml(toSitemapEntries([]))
+  )
 }
 
 async function loadPublicArticles() {
-  const listUrl = buildApiUrl(apiBaseUrl, '/blogs/', {
-    page: 1,
-    pageSize: process.env.SUN_WORLD_SSG_PAGE_SIZE || 200,
-    sortBy: 'updated_at',
-    sortOrder: 'desc',
-  })
-  const listPayload = extractApiData(await fetchJson(listUrl))
-  const list = Array.isArray(listPayload) ? listPayload : listPayload?.list
-  if (!Array.isArray(list)) return []
+  const list = await readPublicArticleList(
+    apiBaseUrl,
+    fetchJson,
+    process.env.SUN_WORLD_SSG_PAGE_SIZE
+  )
+  const articles = []
+  for (let start = 0; start < list.length; start += 12) {
+    articles.push(...(await loadArticleDetails(list.slice(start, start + 12))))
+  }
+  return articles
+}
 
+async function loadArticleDetails(list) {
   const detailResults = await Promise.allSettled(
     list.map(async (item) => {
       const id = safeArticleId(item)
@@ -97,7 +113,10 @@ async function loadPublicArticles() {
         apiBaseUrl,
         `/blogs/${encodeURIComponent(id)}`
       )
-      const detail = extractApiData(await fetchJson(detailUrl))
+      const payload = await fetchJson(detailUrl, { allowMissing: true })
+      // The blog API also reports a withdrawn article in a successful HTTP envelope.
+      if (payload === null || payload?.code === 'BLOG_NOT_FOUND') return null
+      const detail = extractApiData(payload)
       return {
         ...item,
         ...detail,
@@ -120,7 +139,7 @@ async function loadPublicArticles() {
     .filter(Boolean)
 }
 
-async function fetchJson(url) {
+async function fetchJson(url, { allowMissing = false } = {}) {
   const response = await fetch(url, {
     headers: {
       accept: 'application/json',
@@ -128,6 +147,9 @@ async function fetchJson(url) {
     signal: AbortSignal.timeout(15000),
   })
 
+  if (allowMissing && (response.status === 404 || response.status === 410)) {
+    return null
+  }
   if (!response.ok) {
     throw new Error(
       `GET ${url.pathname}${url.search} returned ${response.status}`

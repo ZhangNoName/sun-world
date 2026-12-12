@@ -10,6 +10,20 @@ from . import Principal
 # Changes must also pass scripts/check-admin-policy.py against composed routes.
 ADMIN_OPERATIONS = frozenset(tuple(line.split()) for line in """
 POST /blogs/
+GET /blogs/drafts
+GET /blogs/archived
+GET /blogs/media
+POST /blogs/media
+DELETE /blogs/media/{media_id}
+GET /blogs/media/{media_id}/preview
+PUT /blogs/{blog_id}/archive
+GET /blogs/scheduling
+PUT /blogs/drafts/{draft_id}/schedule
+GET /blogs/{blog_id}/history
+GET /blogs/{blog_id}/history/{revision}
+GET /blogs/drafts/{draft_id}
+PUT /blogs/drafts/{draft_id}
+POST /blogs/drafts/{draft_id}/publish
 DELETE /blogs/{blog_id}
 PUT /blogs/{blog_id}
 POST /user/
@@ -39,6 +53,7 @@ GET /admin/alerts
 GET /admin/metrics/history
 GET /admin/logs
 GET /admin/ai/metrics
+GET /admin/ai/outcomes
 GET /admin/dictionaries/types
 POST /admin/dictionaries/types
 PUT /admin/dictionaries/types/{type_id}
@@ -48,6 +63,8 @@ POST /admin/dictionaries/types/{type_id}/items
 PUT /admin/dictionaries/types/{type_id}/items/{item_id}
 DELETE /admin/dictionaries/types/{type_id}/items/{item_id}
 GET /admin/comments
+GET /admin/comments/summary
+GET /admin/publications/recent
 PUT /admin/comments/{comment_id}
 """.splitlines() if line)
 

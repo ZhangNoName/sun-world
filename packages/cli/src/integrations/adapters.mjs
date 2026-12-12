@@ -1,6 +1,7 @@
 import { isAbsolute } from 'node:path'
 
 import { integrationAdapterRegistry } from './builtin-registry.mjs'
+import { validateProcessStdin } from './command-utils.mjs'
 
 export function createAdapterCommandBuilder(
   registry,
@@ -27,6 +28,13 @@ export function createAdapterCommandBuilder(
           ...(adapter.manifest.binary.runtimeEnvironment ?? []),
         ],
         argumentsList: command.argumentsList,
+        ...(adapter.manifest.binary.inputMode === 'stdin-json'
+          ? {
+              stdin: validateProcessStdin(
+                options.inputSource ?? JSON.stringify(input)
+              ),
+            }
+          : {}),
         previewArgumentsList: command.previewArgumentsList,
         isDryRun: command.isDryRun,
       }
@@ -44,6 +52,8 @@ export function createAdapterCommandBuilder(
           ...(adapter.manifest.binary.runtimeEnvironment ?? []),
         ],
         argumentsList: [...adapter.manifest.binary.doctorArguments],
+        stdin: adapter.manifest.binary.doctorStdin,
+        validateResult: adapter.validateDoctorResult,
       }
     },
   })

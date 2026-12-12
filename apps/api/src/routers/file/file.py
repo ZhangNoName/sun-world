@@ -1,5 +1,6 @@
 """Administrative file upload routes."""
 
+import os
 from pathlib import Path
 
 from fastapi import (
@@ -8,6 +9,7 @@ from fastapi import (
     Depends,
     File,
     HTTPException,
+    Request,
     UploadFile,
     status,
 )
@@ -73,7 +75,7 @@ async def upload_video(
     return ok(
         data={
             "video_id": stored.id,
-            "url": f"/static/videos/{stored.id}/master.m3u8",
+            "url": f"/static/{stored.id}/master.m3u8",
             "status": "processing",
         },
         msg="Video uploaded; background processing has started",
@@ -81,7 +83,7 @@ async def upload_video(
 
 
 @router.post("/image/upload")
-async def upload_image(file: UploadFile = File(...)):
+async def upload_image(request: Request, file: UploadFile = File(...)):
     try:
         stored = await store_image(
             file,
@@ -100,12 +102,13 @@ async def upload_image(file: UploadFile = File(...)):
             },
         ) from error
 
+    image_base = os.getenv("SUN_WORLD_IMAGE_PUBLIC_BASE_URL") or f"{str(request.base_url).rstrip('/')}/static/imgs"
     logger.info("Image upload succeeded: id={}, bytes={}", stored.id, stored.size)
     return ok(
         data={
             "image_id": stored.id,
             "filename": stored.filename,
-            "url": f"https://sunworld.site/static/imgs/{stored.filename}",
+            "url": f"{image_base.rstrip('/')}/{stored.filename}",
         },
         msg="Image uploaded successfully",
     )

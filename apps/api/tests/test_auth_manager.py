@@ -797,32 +797,18 @@ class AuthManagerTests(unittest.TestCase):
         self.assertNotEqual(stored_password, "plaintext-secret")
         self.assertTrue(auth_manager.verify_password("plaintext-secret", stored_password))
 
-    def test_unimplemented_auth_flows_do_not_report_false_success(self):
-        from src.routers.auth.auth import get_auth_manager, router
-
+    def test_password_recovery_fails_when_identity_service_unavailable(self):
+        from src.modules.identity.router import router
         test_app = FastAPI()
         test_app.include_router(router)
-        test_app.dependency_overrides[get_auth_manager] = lambda: object()
-
-        requests = [
-            (
-                "/auth/reset_password/request",
-                {"email": "person@example.com"},
-            ),
-            (
-                "/auth/reset_password",
-                {"token": "unused-token", "new_password": "new-secret"},
-            ),
-        ]
-        with TestClient(test_app, raise_server_exceptions=False) as client:
-            for path, payload in requests:
-                with self.subTest(path=path):
-                    response = client.post(path, json=payload)
-                    self.assertEqual(response.status_code, 501)
-                    self.assertEqual(
-                        response.json()["detail"]["code"],
-                        "AUTH_NOT_IMPLEMENTED",
-                    )
+        with TestClient(test_app) as client:
+            for path, payload in [
+                ("/auth/reset_password/request", {"email": "person@example.com"}),
+                ("/auth/reset_password", {"token": "test-" * 5, "code": "123456", "new_password": "example-password"}),
+            ]:
+                response = client.post(path, json=payload)
+                self.assertEqual(response.status_code, 503)
+                self.assertEqual(response.json()["detail"]["code"], "AUTH_SERVICE_UNAVAILABLE")
 
 
 if __name__ == "__main__":

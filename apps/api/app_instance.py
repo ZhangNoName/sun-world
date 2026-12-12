@@ -16,6 +16,7 @@ from src.controller.ai_manager import AiManager
 from src.controller.auth_manager import AuthManager
 from src.controller.base_manage import BaseManager
 from src.controller.blog_manage import BlogManager
+from src.modules.blog.public import private_media_root, publication_scheduler
 from src.controller.file_manager import FileManager
 from src.controller.tag_manage import TagManager
 from src.controller.user_manage import UserManager
@@ -119,6 +120,7 @@ class Application(FastAPI):
         if configured_origins is not None:
             return configured_origins
         origins = [
+            "https://blog.sunworld.site",
             "https://sunworld.site",
             "https://www.sunworld.site",
             "https://zsf.shopping",
@@ -145,6 +147,7 @@ class Application(FastAPI):
         # compatibility frontends may read the API without receiving implicit
         # permission to submit cookie-authenticated mutations.
         origins = [
+            "https://blog.sunworld.site",
             "https://sunworld.site",
             "https://www.sunworld.site",
             "https://api.sunworld.site",
@@ -193,6 +196,9 @@ class Application(FastAPI):
         blog_qa_runtime = getattr(self.state, "blog_qa_runtime", None)
         if blog_qa_runtime is not None:
             await blog_qa_runtime.aclose()
+        outcomes = getattr(getattr(self, "ai_service", None), "outcomes", None)
+        if outcomes is not None:
+            await outcomes.close()
         await self.__cleanup_ai_manager()
         if env == 'local':
             pass
@@ -303,7 +309,8 @@ class Application(FastAPI):
                 logger.error(f"关闭 AI Manager checkpointer 失败: {e}")
 
     def __init_blog_manager(self):
-        self.blog = BlogManager(baseDB=self.mysql, contentDB=self.mongo)
+        self.blog = BlogManager(baseDB=self.mysql, contentDB=self.mongo,
+                                media_root=private_media_root(self.config["file"]))
 
     def __init_user_manager(self):
         self.user = UserManager(db=self.mysql)
@@ -312,7 +319,7 @@ class Application(FastAPI):
         self.tag = TagManager(db=self.mysql)
 
     def __init_base_manager(self):
-        self.base = BaseManager(db=self.mysql)
+        self.base = BaseManager(db=self.mysql, content_db=self.mongo)
 
     def __init_role_manager(self):
         self.role = RoleManager(db=self.mysql)
@@ -358,7 +365,7 @@ class Application(FastAPI):
         default_web_origin = (
             "http://localhost:3030"
             if local_runtime
-            else "https://sunworld.site"
+            else "https://blog.sunworld.site"
         )
         verification = VerificationService(
             self.redis,
@@ -390,11 +397,13 @@ class Application(FastAPI):
         from src.modules.ai.local_openai import create_guest_openai_provider_factory
         from src.modules.ai.providers import ProviderRegistry
         from src.modules.ai.repositories import MySqlAiRepository
+        from src.modules.ai.run_outcomes import MySqlRunOutcomes
         from src.modules.ai.service import AiService
 
         cipher = CredentialCipher(get_credential_encryption_key(self.config))
         self.ai_service = AiService(
             repository=MySqlAiRepository(self.mysql),
+            outcomes=MySqlRunOutcomes(self.mysql),
             providers=ProviderRegistry(),
             cipher=cipher,
             guest_provider_factory=create_guest_openai_provider_factory(),
@@ -420,6 +429,9 @@ class Application(FastAPI):
     def __init_file_manager(self):
         self.file = FileManager()
         # 确保目录存在
+        images_dir = self.config["file"]["images_dir"]
+        os.makedirs(images_dir, exist_ok=True)
+        self.mount("/static/imgs", StaticFiles(directory=images_dir), name="images")
         os.makedirs(self.config['file']['videos_dir'], exist_ok=True)
         # 挂载静态服务，这样前端就能通过 http://ip/static/v_001/master.m3u8 访问了
         self.mount(
@@ -433,7 +445,8 @@ async def lifespan(app: Application):
     try:
         await app.init(env)
         logger.debug('start up event')
-        yield
+        async with publication_scheduler(app):
+            yield
     finally:
         try:
             await app.shut_down()

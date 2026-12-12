@@ -2,7 +2,7 @@
 
 The migrator is intentionally narrow:
 - create missing application tables,
-- add missing application columns,
+- add missing application columns and explicitly allowlisted secondary indexes,
 - reject incompatible existing column types,
 - never drop, rename, or rewrite existing columns.
 
@@ -178,7 +178,8 @@ MYSQL_SCHEMA: dict[str, dict[str, Any]] = {
         ],
         "primary_key": ["id"],
         "indexes": [
-            "UNIQUE KEY `idx_users_email` (`email`)",
+            # Imported profile addresses do not establish ownership. Verified contacts remain unique.
+            "KEY `idx_users_email` (`email`)",
             "UNIQUE KEY `idx_users_username` (`username`)",
         ],
     },
@@ -300,14 +301,95 @@ MYSQL_SCHEMA: dict[str, dict[str, Any]] = {
             {"name": "abstract", "definition": "VARCHAR(1000) NOT NULL DEFAULT ''", "type": "varchar"},
             {"name": "category", "definition": "INT NULL", "type": "int"},
             {"name": "created_at", "definition": "DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP", "type": "datetime"},
+            {"name": "revision", "definition": "BIGINT NOT NULL DEFAULT 0", "type": "bigint"},
+            {"name": "body_revision", "definition": "CHAR(64) NULL", "type": "char"},
             {"name": "updated_at", "definition": "DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP", "type": "datetime"},
+            {"name": "archived_at", "definition": "DATETIME(6) NULL", "type": "datetime"},
             {"name": "is_deleted", "definition": "TINYINT(1) NOT NULL DEFAULT 0", "type": "tinyint"},
             {"name": "view_num", "definition": "INT NOT NULL DEFAULT 0", "type": "int"},
             {"name": "comment_num", "definition": "INT NOT NULL DEFAULT 0", "type": "int"},
             {"name": "byte_num", "definition": "INT NOT NULL DEFAULT 0", "type": "int"},
         ],
         "primary_key": ["id"],
-        "indexes": ["KEY `idx_blog_category` (`category`)"],
+        "additive_indexes": ["idx_blog_archived", "idx_blog_publications"],
+        "indexes": [
+            "KEY `idx_blog_category` (`category`)",
+            "KEY `idx_blog_archived` (`is_deleted`, `archived_at`, `id`)",
+            "KEY `idx_blog_publications` (`created_at`, `id`)",
+        ],
+    },
+    "blog_history": {
+        "columns": [
+            {"name": "blog_id", "definition": "INT NOT NULL", "type": "int"},
+            {"name": "revision", "definition": "BIGINT NOT NULL", "type": "bigint"},
+            {"name": "title", "definition": "VARCHAR(255) NOT NULL", "type": "varchar"},
+            {"name": "author", "definition": "VARCHAR(255) NULL", "type": "varchar"},
+            {"name": "abstract", "definition": "VARCHAR(1000) NOT NULL", "type": "varchar"},
+            {"name": "category", "definition": "INT NULL", "type": "int"},
+            {"name": "tag_ids", "definition": "TEXT NOT NULL", "type": "text"},
+            {"name": "body_revision", "definition": "CHAR(64) NOT NULL", "type": "char"},
+            {"name": "updated_at", "definition": "DATETIME NOT NULL", "type": "datetime"},
+        ],
+        "primary_key": ["blog_id", "revision"],
+        "indexes": [],
+    },
+    "blog_drafts": {
+        "columns": [
+            {"name": "owner_id", "definition": "INT NOT NULL", "type": "int"},
+            {"name": "draft_id", "definition": "CHAR(36) NOT NULL", "type": "char"},
+            {"name": "revision", "definition": "BIGINT NOT NULL DEFAULT 0", "type": "bigint"},
+            {"name": "published_revision", "definition": "BIGINT NOT NULL DEFAULT 0", "type": "bigint"},
+            {"name": "blog_id", "definition": "INT NULL", "type": "int"},
+            {"name": "base_revision", "definition": "BIGINT NULL", "type": "bigint"},
+            {"name": "title", "definition": "VARCHAR(255) NOT NULL DEFAULT ''", "type": "varchar"},
+            {"name": "scheduled_at", "definition": "DATETIME(6) NULL", "type": "datetime"},
+            {"name": "scheduled_revision", "definition": "BIGINT NULL", "type": "bigint"},
+            {"name": "next_attempt_at", "definition": "DATETIME(6) NULL", "type": "datetime"},
+            {"name": "schedule_attempts", "definition": "INT NOT NULL DEFAULT 0", "type": "int"},
+            {"name": "schedule_error", "definition": "VARCHAR(32) NULL", "type": "varchar"},
+            {"name": "document", "definition": "MEDIUMTEXT NOT NULL", "type": "mediumtext"},
+            {"name": "updated_at", "definition": "DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP", "type": "datetime"},
+        ],
+        "primary_key": ["owner_id", "draft_id"],
+        "additive_indexes": ["idx_blog_drafts_due"],
+        "indexes": [
+            "KEY `idx_blog_drafts_owner_updated` (`owner_id`, `updated_at`, `draft_id`)",
+            "KEY `idx_blog_drafts_due` (`next_attempt_at`, `owner_id`, `draft_id`)",
+        ],
+    },
+    "blog_media": {
+        "columns": [
+            {"name": "media_id", "definition": "CHAR(32) NOT NULL", "type": "char"},
+            {"name": "owner_id", "definition": "INT NOT NULL", "type": "int"},
+            {"name": "filename", "definition": "VARCHAR(255) NOT NULL", "type": "varchar"},
+            {"name": "media_type", "definition": "VARCHAR(32) NOT NULL", "type": "varchar"},
+            {"name": "size", "definition": "INT NOT NULL", "type": "int"},
+            {"name": "checksum", "definition": "CHAR(64) NOT NULL", "type": "char"},
+            {"name": "created_at", "definition": "DATETIME(6) NOT NULL", "type": "datetime"},
+        ],
+        "primary_key": ["media_id"],
+        "indexes": [
+            "UNIQUE KEY `uk_blog_media_owner_checksum` (`owner_id`, `checksum`)",
+            "KEY `idx_blog_media_library` (`owner_id`, `created_at`, `media_id`)",
+        ],
+    },
+    "blog_draft_media": {
+        "columns": [
+            {"name": "owner_id", "definition": "INT NOT NULL", "type": "int"},
+            {"name": "draft_id", "definition": "CHAR(36) NOT NULL", "type": "char"},
+            {"name": "media_id", "definition": "CHAR(32) NOT NULL", "type": "char"},
+        ],
+        "primary_key": ["owner_id", "draft_id", "media_id"],
+        "indexes": ["KEY `idx_blog_draft_media_usage` (`media_id`)"],
+    },
+    "blog_body_media": {
+        "columns": [
+            {"name": "blog_id", "definition": "INT NOT NULL", "type": "int"},
+            {"name": "body_revision", "definition": "CHAR(64) NOT NULL", "type": "char"},
+            {"name": "media_id", "definition": "CHAR(32) NOT NULL", "type": "char"},
+        ],
+        "primary_key": ["blog_id", "body_revision", "media_id"],
+        "indexes": ["KEY `idx_blog_body_media_usage` (`media_id`, `blog_id`)"],
     },
     "blog_comments": {
         "columns": [
@@ -320,6 +402,7 @@ MYSQL_SCHEMA: dict[str, dict[str, Any]] = {
             {'name': 'created_at', 'definition': 'DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP', 'type': 'datetime'},
             {'name': 'reviewed_by', 'definition': 'INT NULL', 'type': 'int'},
             {'name': 'reviewed_at', 'definition': 'DATETIME NULL', 'type': 'datetime'},
+            {'name': 'review_version', 'definition': 'INT NOT NULL DEFAULT 0', 'type': 'int'},
         ],
         "primary_key": ["id"],
         "indexes": [
@@ -457,6 +540,7 @@ MYSQL_SCHEMA: dict[str, dict[str, Any]] = {
     },
     "ai_provider_profiles": {
         "columns": [
+            {"name": "supports_images", "definition": "TINYINT(1) NOT NULL DEFAULT 0", "type": "tinyint"},
             {"name": "id", "definition": "VARCHAR(64) NOT NULL", "type": "varchar"},
             {"name": "user_id", "definition": "INT NOT NULL", "type": "int"},
             {"name": "provider", "definition": "VARCHAR(64) NOT NULL", "type": "varchar"},
@@ -477,6 +561,7 @@ MYSQL_SCHEMA: dict[str, dict[str, Any]] = {
     },
     "ai_provider_catalog": {
         "columns": [
+            {"name": "supports_images", "definition": "TINYINT(1) NOT NULL DEFAULT 0", "type": "tinyint"},
             {"name": "id", "definition": "VARCHAR(64) NOT NULL", "type": "varchar"},
             {"name": "name", "definition": "VARCHAR(120) NOT NULL", "type": "varchar"},
             {"name": "default_base_url", "definition": "VARCHAR(2048) NULL", "type": "varchar"},
@@ -501,12 +586,59 @@ MYSQL_SCHEMA: dict[str, dict[str, Any]] = {
             {"name": "id", "definition": "VARCHAR(64) NOT NULL", "type": "varchar"},
             {"name": "user_id", "definition": "INT NOT NULL", "type": "int"},
             {"name": "title", "definition": "VARCHAR(500) NOT NULL", "type": "varchar"},
+            {"name": "history_revision", "definition": "BIGINT UNSIGNED NOT NULL DEFAULT 0", "type": "bigint"},
+            {"name": "is_archived", "definition": "TINYINT(1) NOT NULL DEFAULT 0", "type": "tinyint"},
             {"name": "is_deleted", "definition": "TINYINT(1) NOT NULL DEFAULT 0", "type": "tinyint"},
             {"name": "created_at", "definition": "DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6)", "type": "datetime"},
             {"name": "updated_at", "definition": "DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6)", "type": "datetime"},
         ],
         "primary_key": ["id"],
-        "indexes": ["KEY `idx_ai_conversations_user_updated` (`user_id`, `is_deleted`, `updated_at`)"],
+        "additive_indexes": ["idx_ai_conversations_history"],
+        "indexes": [
+            "KEY `idx_ai_conversations_user_updated` (`user_id`, `is_deleted`, `updated_at`)",
+            "KEY `idx_ai_conversations_history` (`user_id`, `is_deleted`, `is_archived`, `updated_at`, `id`)",
+        ],
+    },
+    "ai_run_outcomes": {
+        "columns": [
+            {"name": "id", "definition": "BIGINT UNSIGNED NOT NULL AUTO_INCREMENT", "type": "bigint"},
+            {"name": "run_id", "definition": "CHAR(32) NOT NULL", "type": "char"},
+            {"name": "request_id", "definition": "VARCHAR(128) NULL", "type": "varchar"},
+            {"name": "outcome", "definition": "VARCHAR(12) NOT NULL", "type": "varchar"},
+            {"name": "code", "definition": "VARCHAR(32) NULL", "type": "varchar"},
+            {"name": "finished_at", "definition": "DATETIME(6) NOT NULL", "type": "datetime"},
+            {"name": "duration_ms", "definition": "BIGINT UNSIGNED NOT NULL", "type": "bigint"},
+            {"name": "input_tokens", "definition": "BIGINT UNSIGNED NULL", "type": "bigint"},
+            {"name": "output_tokens", "definition": "BIGINT UNSIGNED NULL", "type": "bigint"},
+        ],
+        "primary_key": ["id"],
+        "indexes": [
+            "UNIQUE KEY `idx_ai_outcomes_run` (`run_id`)",
+            "KEY `idx_ai_outcomes_time` (`finished_at`, `id`, `outcome`, `input_tokens`, `output_tokens`)",
+            "KEY `idx_ai_outcomes_failure` (`outcome`, `finished_at`, `id`)",
+        ],
+    },
+    "ai_edit_receipts": {
+        # Retain a digest even if a subsequent edit removes the reply.
+        "columns": [
+            {"name": "reply_id", "definition": "VARCHAR(64) NOT NULL", "type": "varchar"},
+            {"name": "request_hash", "definition": "CHAR(64) NOT NULL", "type": "char"},
+        ],
+        "primary_key": ["reply_id"],
+        "indexes": [],
+    },
+    "ai_message_attachments": {
+        "columns": [
+            {"name": "message_id", "definition": "VARCHAR(64) NOT NULL", "type": "varchar"},
+            {"name": "ordinal", "definition": "INT NOT NULL", "type": "int"},
+            {"name": "filename", "definition": "VARCHAR(160) NOT NULL", "type": "varchar"},
+            {"name": "media_type", "definition": "VARCHAR(64) NOT NULL", "type": "varchar"},
+            {"name": "size", "definition": "INT NOT NULL", "type": "int"},
+            {"name": "destination", "definition": "CHAR(64) NOT NULL", "type": "char"},
+            {"name": "content", "definition": "MEDIUMBLOB NOT NULL", "type": "mediumblob"},
+        ],
+        "primary_key": ["message_id", "ordinal"],
+        "indexes": [],
     },
     "ai_messages": {
         "columns": [
@@ -1122,7 +1254,17 @@ def build_plan(
             errors.extend(_validate_column_contract(table_name, column, existing_column))
 
         existing_indexes = fetch_existing_indexes(connection, database, table_name)
-        errors.extend(_validate_indexes(table_name, table_schema, existing_indexes))
+        # Only explicitly declared, non-unique additions can be created automatically.
+        # Missing legacy indexes and incompatible existing indexes remain errors.
+        validate = []
+        for definition in table_schema.get("indexes", []):
+            index = parse_index_definition(definition)
+            if (not index["unique"] and index["name"] in table_schema.get("additive_indexes", ())
+                    and index["name"] not in existing_indexes):
+                actions.append(f"ALTER TABLE `{table_name}` ADD {definition}")
+            else:
+                validate.append(definition)
+        errors.extend(_validate_indexes(table_name, {**table_schema, "indexes": validate}, existing_indexes))
         existing_foreign_keys = fetch_existing_foreign_keys(
             connection,
             database,

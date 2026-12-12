@@ -5,6 +5,7 @@ import { Rule } from '../support/rules'
 import { elementConfig } from '../elements/element.config'
 import { applyToPoint, box2Point, matrix2Array } from '../utils/matrix'
 import { ControlManager } from '../controlHandle/controlManager'
+import { frameArtwork } from './artwork'
 
 /**
  * 职责：管理 Canvas 元素、Context、处理尺寸变化、启动/停止渲染循环。
@@ -110,6 +111,8 @@ export class CanvasRenderer {
         this.updateCanvasSize(width, height)
         // 更新 ViewportState（使用显示尺寸，不是物理像素）
         this.viewport.updateDimensions(width, height)
+        if (width < currentDisplayWidth || height < currentDisplayHeight)
+          frameArtwork(this.elementManager, this.viewport)
         // 触发重绘
         this.render()
       }
@@ -141,6 +144,10 @@ export class CanvasRenderer {
 
     // renderName() 在 render() 的 ctx.restore() 之后调用，此时 ctx 为屏幕坐标系
     for (const el of elements) {
+      if (!el.visible) continue
+      // Captions on tiny swatches otherwise cover the adjacent artwork.
+      if (Math.abs(el.width) * this.viewport.scale < nameConfig.fontSize * 3)
+        continue
       const m = el.worldMatrix
       const p = this.viewport.canvasToScreen(m.e, m.f)
       this.ctx.fillText(el.name, p.x + offsetX, p.y + offsetY)

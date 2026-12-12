@@ -8,4 +8,4 @@ Disallow: /register
 Disallow: /mine
 Disallow: /qq
 
-Sitemap: https://sunworld.site/sitemap.xml
+Sitemap: https://blog.sunworld.site/sitemap.xml

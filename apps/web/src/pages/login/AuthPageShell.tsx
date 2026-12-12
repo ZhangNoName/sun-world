@@ -1,14 +1,19 @@
 import type { PropsWithChildren } from 'react'
-import { Card, CardContent, CardDescription, CardHeader } from '@sun-world/base-ui/card'
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+} from '@sun-world/base-ui/card'
 import ThemeSwitch from '@/components/ThemeSwitch'
 import './auth.css'
 
 interface Props extends PropsWithChildren {
-  eyebrow: string
-  headline: string
-  description: string
+  eyebrow?: string
+  headline?: string
+  description?: string
   formTitle: string
-  formDescription: string
+  formDescription?: string
 }
 export function AuthPageShell({
   eyebrow,
@@ -18,9 +23,17 @@ export function AuthPageShell({
   formDescription,
   children,
 }: Props) {
+  const FormHeading = headline ? 'h2' : 'h1'
+
   return (
-    <main className="auth-page" data-auth-layout="login-04">
-      <section className="auth-brand-panel" aria-label="Sun World">
+    <main
+      className={headline ? 'auth-page' : 'auth-page auth-page--compact'}
+      data-auth-layout="login-04"
+    >
+      <section
+        className={headline ? 'auth-brand-panel' : undefined}
+        aria-label="Sun World"
+      >
         <div className="auth-brand-topline">
           <div className="brand-lockup">
             <img src="/logo.svg" alt="Sun World" />
@@ -28,23 +41,29 @@ export function AuthPageShell({
           </div>
           <ThemeSwitch />
         </div>
-        <div className="auth-brand-copy">
-          <p className="auth-eyebrow">{eyebrow}</p>
-          <h1>{headline}</h1>
-          <p className="auth-brand-description">{description}</p>
-        </div>
-        <div className="auth-brand-art" aria-hidden="true">
-          <span />
-          <span />
-          <span />
-        </div>
+        {headline && (
+          <>
+            <div className="auth-brand-copy">
+              <p className="auth-eyebrow">{eyebrow}</p>
+              <h1>{headline}</h1>
+              <p className="auth-brand-description">{description}</p>
+            </div>
+            <div className="auth-brand-art" aria-hidden="true">
+              <span />
+              <span />
+              <span />
+            </div>
+          </>
+        )}
       </section>
       <section className="auth-form-panel">
         <Card className="auth-form-card">
           <CardHeader className="auth-card-header">
-            <p className="auth-card-kicker">Sun World</p>
-            <h2>{formTitle}</h2>
-            <CardDescription>{formDescription}</CardDescription>
+            {headline && <p className="auth-card-kicker">Sun World</p>}
+            <FormHeading>{formTitle}</FormHeading>
+            {formDescription && (
+              <CardDescription>{formDescription}</CardDescription>
+            )}
           </CardHeader>
           <CardContent className="auth-card-content">{children}</CardContent>
         </Card>

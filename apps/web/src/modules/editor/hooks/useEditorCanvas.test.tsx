@@ -47,6 +47,11 @@ function createFakeEditor() {
     }),
     undo: vi.fn(),
     redo: vi.fn(),
+    canMoveSelection: vi.fn(),
+    moveSelection: vi.fn(),
+    exportSnapshot: vi.fn(),
+    importSnapshot: vi.fn(),
+    exportPng: vi.fn(),
     selectElement: vi.fn(),
     getElementPanelAttrs: vi.fn(() => panelAttrs),
     updateElement: vi.fn(),
@@ -91,6 +96,8 @@ describe('useEditorCanvas', () => {
     expect(fake.editor.selectElement).toHaveBeenCalledWith('node-1', {
       additive: true,
     })
+    expect(result.current.selectedId).toBeNull()
+    act(() => fake.emitSelection(['node-1']))
     act(() => result.current.updateSelected({ width: 240 }))
     expect(fake.editor.updateElement).toHaveBeenCalledWith('node-1', {
       width: 240,
@@ -117,6 +124,14 @@ describe('useEditorCanvas', () => {
     expect(result.current.canUndo).toBe(true)
     expect(result.current.canRedo).toBe(false)
     expect(result.current.selectedIds).toEqual(['one', 'two'])
+    expect(result.current.selectedId).toBeNull()
+    act(() => result.current.updateSelected({ width: 200 }))
+    expect(fake.editor.updateElement).not.toHaveBeenCalled()
+    act(() => fake.emitSelection(['one']))
+    const previousUpdate = result.current.updateSelected
+    act(() => fake.emitSelection([]))
+    act(() => previousUpdate({ width: 300 }))
+    expect(fake.editor.updateElement).not.toHaveBeenCalled()
 
     act(() => result.current.undo())
     act(() => result.current.redo())
@@ -157,4 +172,45 @@ describe('useEditorCanvas', () => {
     })
     expect(result.current.saveStatus).toBe('saved')
   })
+
+  it('coalesces duplicate saves and keeps newer edits unsaved', async () => {
+    const firstSave = Promise.withResolvers<void>()
+    const fake = createFakeEditor()
+    vi.mocked(fake.editor.save).mockReturnValueOnce(firstSave.promise)
+    const host = document.createElement('div')
+    const factory = vi.fn(() => fake.editor)
+    const { result } = renderHook(() => useEditorCanvas(host, factory))
+
+    act(() => {
+      void result.current.save()
+      void result.current.save()
+      fake.emitHistory({ canUndo: true, canRedo: false })
+    })
+    expect(fake.editor.save).toHaveBeenCalledOnce()
+    await act(async () => firstSave.resolve())
+    expect(result.current.saveStatus).toBe('dirty')
+    await act(() => result.current.save())
+    expect(result.current.saveStatus).toBe('saved')
+  })
+})
+
+it('waits for the loaded snapshot before enabling save and ignores a late first editor', async () => {
+  const first = createFakeEditor()
+  const second = createFakeEditor()
+  const delayed = Promise.withResolvers<void>()
+  const f1 = () => ({ ...first.editor, ready: delayed.promise })
+  const f2 = () => second.editor
+  const host = document.createElement('div')
+  const { result, rerender } = renderHook(
+    (factory: () => EditorCanvasAdapter) => useEditorCanvas(host, factory),
+    { initialProps: f1 as () => EditorCanvasAdapter }
+  )
+  expect(result.current.editor).toBeNull()
+  await act(() => result.current.save())
+  expect(first.editor.save).not.toHaveBeenCalled()
+  rerender(f2)
+  await act(async () => delayed.reject(new Error('old')))
+  expect(result.current.editor).toBe(second.editor)
+  expect(result.current.loadFailed).toBe(false)
+  expect(first.editor.destroy).toHaveBeenCalledOnce()
 })

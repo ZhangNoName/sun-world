@@ -109,6 +109,9 @@ describe('ManageProvidersDataPage model management', () => {
       'http://models.example.test:6195/v1'
     )
     await user.type(screen.getByLabelText('模型'), 'public_chat')
+    const images = screen.getByRole('checkbox', { name: '此模型支持图片输入' })
+    expect(images).not.toBeChecked()
+    await user.click(images)
     fireEvent.click(screen.getByRole('checkbox', { name: '设为默认模型' }))
     await user.click(screen.getByRole('button', { name: '创建模型' }))
 
@@ -118,6 +121,7 @@ describe('ManageProvidersDataPage model management', () => {
         name: 'Public Chat',
         default_base_url: 'http://models.example.test:6195/v1',
         default_model: 'public_chat',
+        supports_images: true,
         auth_mode: 'none',
         api_key: null,
         clear_api_key: false,

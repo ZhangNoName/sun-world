@@ -312,6 +312,36 @@ for (const [imageTag, expected] of imageTagCases) {
 }
 
 if (workflow) {
+  const classify = workflow.match(
+    /while IFS= read -r file; do[\s\S]*?done <<< "\$changed_files"/
+  )?.[0]
+  for (const [file, expected] of [
+    ['scripts/prerender-public-pages.mjs', 'true false'],
+    ['scripts/web-ssg-utils.mjs', 'true false'],
+    ['deploy/frontend/blog-api-base.pattern', 'true false'],
+    ['scripts/check-web-ssg.mjs', 'false false'],
+  ]) {
+    const probe = spawnSync(
+      'bash',
+      [
+        '-eu',
+        '-c',
+        `${classify}\nprintf '%s %s' "$web_changed" "$api_changed"`,
+      ],
+      {
+        env: {
+          ...process.env,
+          changed_files: file,
+          web_changed: 'false',
+          api_changed: 'false',
+        },
+        encoding: 'utf8',
+      }
+    )
+    if (probe.status !== 0 || probe.stdout !== expected) {
+      violations.push(`Workflow misclassified isolated change to ${file}`)
+    }
+  }
   const requiredFragments = [
     'name: Deploy Sun World',
     'pull_request:',
@@ -390,7 +420,7 @@ if (workflow) {
     'Workflow-only changes should validate the pipeline shape but',
     'should not redeploy production images.',
     'packages/ai-composer/*|packages/ai-composer/**|packages/ai-ui/*|packages/ai-ui/**|packages/base-ui/*|packages/base-ui/**',
-    'deploy/frontend/Dockerfile.runtime|deploy/frontend/nginx.conf|deploy/frontend/verify_runtime_artifact.py)',
+    'deploy/frontend/Dockerfile.runtime|deploy/frontend/15-blog-api.envsh|deploy/frontend/blog-api-base.pattern|deploy/frontend/nginx.conf|deploy/frontend/verify_runtime_artifact.py|scripts/prerender-public-pages.mjs|scripts/web-ssg-utils.mjs)',
     'deploy/backend/*.md|deploy/backend/**/*.md|deploy/frontend/*.md|deploy/frontend/**/*.md|scripts/*|scripts/**)',
     'Deployment docs and local verification scripts do not enter',
     'the production images.',
@@ -451,6 +481,9 @@ if (workflow) {
     'secrets.LIGHTHOUSE_SSH_KEY',
     'LOCK_FILE="/tmp/sun-world-docker-build.lock"',
     'flock 9',
+    'queue: max',
+    'git archive "$IMAGE_TAG" deploy/frontend | tar -x -C "$WORK_ROOT/source"',
+    'git archive "$IMAGE_TAG" apps/api | tar -x -C "$API_BUILD_ROOT"',
     'RUNTIME_BASE_IMAGE="sun-world-frontend-runtime-base:bootstrap-v1"',
     'sudo docker image tag "$current_frontend_image_id" "$RUNTIME_BASE_IMAGE"',
     'sudo docker build --pull=false --network=none --progress=plain',
@@ -528,7 +561,25 @@ if (workflow) {
     'sudo systemctl stop blog-api.service',
     'restore_identity_api',
     'if [ "$WEB_CHANGED" = "true" ] && [ "$SCHEMA_MODE" = "full" ]; then',
-    'Deferring frontend cutover until the scoped API cutover is healthy.',
+    'verify_article_api',
+    '--build-arg "BLOG_PUBLIC_API_ORIGIN=$article_api_base"',
+    'sudo docker run --rm --network=none "${article_dns[@]}" "$FRONTEND_IMAGE" nginx -t',
+    'CURRENT_LOCAL_ARTICLE_PROTOCOL="$(local_article_protocol "$CURRENT_ARTICLE_PROTOCOL" "$CURRENT_ARTICLE_BASE")"',
+    'TARGET_LOCAL_ARTICLE_PROTOCOL="$(local_article_protocol "$TARGET_ARTICLE_PROTOCOL" "$TARGET_ARTICLE_BASE")"',
+    "exec python -' <<'PYCHAT'",
+    '"blog_media", "blog_draft_media", "blog_body_media", "blog_comments"',
+    '"ai_message_attachments", "ai_run_outcomes", "ai_provider_catalog", "ai_provider_profiles"',
+    '-v /data/blog:/data/blog',
+    '-v /data/sun-world-private/media:/data/blog/private-media',
+    '-e BLOG_MEDIA_DIR=/data/blog/private-media',
+    'frontend_article_protocol "$EXPECTED_BLOG_IMAGE_ID" candidate',
+    'verify_article_api "$CURRENT_ARTICLE_BASE" "$CURRENT_LOCAL_ARTICLE_PROTOCOL"',
+    'verify_article_api "$TARGET_ARTICLE_BASE" "$TARGET_ARTICLE_PROTOCOL"',
+    'verify_article_api http://127.0.0.1:18000 "$REQUIRED_ARTICLE_PROTOCOL"',
+    'BLOG_ROLLOUT_LOCK=/run/candidate-writes-disabled',
+    'flock -x 8',
+    'BLOG_ROLLOUT_LOCK=/run/blog-write-cutover.lock',
+    'exec 8>&-',
     'LEGACY_FRONTEND_CONTAINER_ID=',
     'LEGACY_FRONTEND_IMAGE=',
     'restore_identity_frontend',
@@ -551,7 +602,7 @@ if (workflow) {
     'sun-world-api-candidate',
     'sudo docker run -d --name sun-world-api-candidate --network host',
     '-e BLOG_PORT=18000',
-    'curl -fsS http://127.0.0.1:18000/healthz',
+    'verify_api_ready http://127.0.0.1:18000/readyz',
     'sudo docker inspect --format',
     'sudo docker logs --tail 120 sun-world-api-candidate',
     'sudo systemctl stop blog-api.service',
@@ -559,13 +610,16 @@ if (workflow) {
     'sudo docker run -d --restart unless-stopped --name sun-world-api --network host',
     '-e BLOG_PORT=8000',
     'API_READY=false',
-    'curl -fsS http://127.0.0.1:8000/healthz',
+    'verify_api_ready http://127.0.0.1:8000/readyz',
     'sudo docker logs --tail 120 sun-world-api',
-    'sudo systemctl enable blog-api.service',
-    'sudo systemctl start blog-api.service',
-    'https://api.sunworld.site/healthz',
-    'curl -fsSI https://sunworld.site',
-    'curl -fsSI https://www.sunworld.site',
+    'trap full_exit_trap EXIT',
+    'if [ -n "$PREVIOUS_API_CONTAINER_ID" ] && sudo docker container inspect sun-world-api-identity-backup',
+    'https://api.sunworld.site/readyz',
+    'verify_blog_origin https://blog.sunworld.site "$EXPECTED_BLOG_MANIFEST"',
+    'blog_manifest_sha256() {',
+    'sudo docker port my-frontend 80/tcp',
+    'verify_blog_origin https://blog.sunworld.site "$CURRENT_BLOG_MANIFEST"',
+    'EXPECTED_BLOG_IMAGE_ID=',
     'No production deploy',
   ]
 
@@ -853,7 +907,7 @@ if (workflow) {
     'git pull --ff-only origin main'
   )
   const frontendShaIndex = remoteFrontendBuild.indexOf(
-    'if [ "$current_sha" != "$IMAGE_TAG" ]; then'
+    'git merge-base --is-ancestor "$IMAGE_TAG" origin/main'
   )
   const secondFrontendCleanIndex = remoteFrontendBuild.indexOf(
     'git status --porcelain --untracked-files=all',
@@ -943,6 +997,17 @@ if (workflow) {
   ) {
     violations.push(
       'scoped API container preflight must not contain a duplicate fi terminator'
+    )
+  }
+
+  if (
+    countOccurrences(workflow, 'BLOG_SCHEDULER_ENABLED=1') !== 1 ||
+    !/BLOG_SCHEDULER_ENABLED=1 \\\r?\n\s+-e BLOG_ROLLOUT_LOCK=\/run\/blog-write-cutover\.lock/.test(
+      workflow
+    )
+  ) {
+    violations.push(
+      'Only the final API container may schedule blog publications under the cutover lock'
     )
   }
 
@@ -1491,7 +1556,7 @@ if (workflow) {
   )
   const scopedApplyIndex = remoteDeploy.indexOf(identityApplyCommand)
   const publicApiHealthIndex = remoteDeploy.indexOf(
-    'curl -fsS https://api.sunworld.site/healthz'
+    'verify_api_ready https://api.sunworld.site/readyz'
   )
   const candidateQqMethodIndex = remoteDeploy.indexOf(
     'http://127.0.0.1:18000/auth/methods'
@@ -1509,10 +1574,10 @@ if (workflow) {
     'sudo docker rename my-frontend my-frontend-identity-backup'
   )
   const frontendPublicHealthIndex = remoteDeploy.lastIndexOf(
-    'curl -fsSI https://sunworld.site'
+    'verify_blog_origin https://blog.sunworld.site "$EXPECTED_BLOG_MANIFEST"'
   )
   const frontendLocalHealthIndex = remoteDeploy.lastIndexOf(
-    'curl -fsSI http://127.0.0.1:8081'
+    'verify_blog_origin http://127.0.0.1:8081 "$EXPECTED_BLOG_MANIFEST"'
   )
   const frontendRollbackClearIndex = remoteDeploy.lastIndexOf(
     'IDENTITY_FRONTEND_ROLLBACK_ACTIVE=false'
@@ -1687,7 +1752,7 @@ if (workflow) {
     fullFrontendRollbackStart
   )
   const fullFrontendTrapIndex = remoteDeploy.indexOf(
-    'trap identity_frontend_exit_trap EXIT',
+    'trap full_exit_trap EXIT',
     fullFrontendRollbackStart
   )
   const fullFrontendRenameIndex = remoteDeploy.indexOf(
@@ -1724,15 +1789,11 @@ if (workflow) {
     'FRONTEND_READY=false'
   )
   const finalFrontendLocalGateIndex = remoteDeploy.indexOf(
-    'curl -fsSI http://127.0.0.1:8081 >/dev/null &&',
+    'verify_blog_origin http://127.0.0.1:8081 "$EXPECTED_BLOG_MANIFEST" "$WEB_CHANGED" &&',
     finalFrontendGateStart
   )
-  const finalFrontendPrimaryGateIndex = remoteDeploy.indexOf(
-    'curl -fsSI https://sunworld.site >/dev/null &&',
-    finalFrontendGateStart
-  )
-  const finalFrontendWwwGateIndex = remoteDeploy.indexOf(
-    'curl -fsSI https://www.sunworld.site >/dev/null; then',
+  const finalFrontendBlogGateIndex = remoteDeploy.indexOf(
+    'verify_blog_origin https://blog.sunworld.site "$EXPECTED_BLOG_MANIFEST" "$WEB_CHANGED"; then',
     finalFrontendGateStart
   )
   const finalFrontendReadyIndex = remoteDeploy.indexOf(
@@ -1742,13 +1803,12 @@ if (workflow) {
   if (
     finalFrontendGateStart < 0 ||
     finalFrontendLocalGateIndex < finalFrontendGateStart ||
-    finalFrontendPrimaryGateIndex < finalFrontendLocalGateIndex ||
-    finalFrontendWwwGateIndex < finalFrontendPrimaryGateIndex ||
-    finalFrontendReadyIndex < finalFrontendWwwGateIndex ||
+    finalFrontendBlogGateIndex < finalFrontendLocalGateIndex ||
+    finalFrontendReadyIndex < finalFrontendBlogGateIndex ||
     frontendRollbackClearIndex < finalFrontendReadyIndex
   ) {
     violations.push(
-      'frontend success must recheck direct local port 8081 plus both public domains before releasing rollback'
+      'frontend success must match the expected blog release on local port 8081 and the public blog origin before releasing rollback'
     )
   }
 

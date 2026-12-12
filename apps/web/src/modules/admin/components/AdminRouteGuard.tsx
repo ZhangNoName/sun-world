@@ -4,13 +4,7 @@ import { Link } from 'react-router'
 import { useAuthStore } from '@/store/auth'
 import { useManageCopy } from '../manageCopy'
 
-export function hasAdminRole(
-  user: { roles?: Array<{ code?: string | null }> } | null
-) {
-  return Boolean(
-    user?.roles?.some((role) => role.code?.trim().toLowerCase() === 'admin')
-  )
-}
+import { hasAdminRole } from '../access'
 
 export function AdminRouteGuard({ children }: { children: ReactNode }) {
   const copy = useManageCopy()

@@ -49,6 +49,7 @@ class GoogleOutboundPreflightTests(unittest.TestCase):
                 os.environ,
                 {
                     preflight.GOOGLE_OUTBOUND_PROXY_ENV: configured_proxy,
+                    "AUTH_PUBLIC_WEB_ORIGIN": "https://blog.sunworld.site",
                     "AUTH_GOOGLE_CLIENT_ID": "test-client",
                     "AUTH_GOOGLE_CLIENT_SECRET": "test-secret",
                     "BLOG_RUNTIME_ENV": "production",
@@ -129,6 +130,12 @@ class GoogleOutboundPreflightTests(unittest.TestCase):
         self.assertEqual(stdout.getvalue(), "")
         self.assertEqual(stderr.getvalue(), "Google login is not enabled.\n")
 
+    def test_preflight_rejects_the_stars_homepage_as_login_destination(self):
+        from src.modules.identity import google_outbound_preflight as preflight
+
+        with patch.dict(os.environ, {"AUTH_PUBLIC_WEB_ORIGIN": "https://sunworld.site"}, clear=True):
+            self.assertFalse(preflight._public_origins_are_production_safe())
+
     def test_preflight_fails_before_network_for_wrong_public_origin(self):
         from src.modules.identity import google_outbound_preflight as preflight
 
@@ -141,7 +148,7 @@ class GoogleOutboundPreflightTests(unittest.TestCase):
                     "AUTH_GOOGLE_CLIENT_ID": "test-client",
                     "AUTH_GOOGLE_CLIENT_SECRET": "test-secret",
                     "AUTH_PUBLIC_API_ORIGIN": "https://wrong.example",
-                    "AUTH_PUBLIC_WEB_ORIGIN": "https://sunworld.site",
+                    "AUTH_PUBLIC_WEB_ORIGIN": "https://blog.sunworld.site",
                     "BLOG_RUNTIME_ENV": "production",
                 },
                 clear=True,

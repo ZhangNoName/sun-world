@@ -50,7 +50,10 @@ export function SwDialogContent({
               />
             }
           >
-            <span className="sr-only">Close</span>
+            <span aria-hidden="true" className="text-lg">
+              ×
+            </span>
+            <span className="sr-only">关闭</span>
           </DialogPrimitive.Close>
         ) : null}
       </DialogPrimitive.Popup>

@@ -1,4 +1,5 @@
 import { AiComposerSubmitError } from '@sun-world/ai-composer'
+import type { MetaphysicsAvailability } from './composables/useMetaphysicsAvailability'
 
 const commandDefinitions = [
   {
@@ -33,14 +34,40 @@ const commandDefinitions = [
     instruction:
       '请润色以下文本，保留原意和事实，改进表达、结构和可读性，直接给出修改后的文本。',
   },
+  {
+    id: 'metaphysics',
+    label: '观象',
+    description:
+      '例如「黄历 2026-11-25」。输入交给 Sun World 计算，登录后保存到当前会话。',
+    keywords: ['八字', '排盘', '易经', '六爻', '黄历', 'metaphysics'],
+    instruction: '/观象',
+  },
 ]
 
 export const composerCommands = commandDefinitions.map(
   ({ instruction: _instruction, ...command }) => command
 )
 
+export function isMetaphysicsMessage(markdown: string) {
+  return markdown.trimStart().startsWith('/观象')
+}
+
+export function canSubmitWithoutModel(markdown: string, commandId?: string) {
+  return commandId === 'metaphysics' || isMetaphysicsMessage(markdown)
+}
+
+export function metaphysicsError(
+  status: MetaphysicsAvailability,
+  message: string
+) {
+  if (status === 'available' || !isMetaphysicsMessage(message)) return null
+  return status === 'checking'
+    ? '正在检查观象引擎，请稍后再发送。'
+    : '当前站点的观象引擎暂不可用，可在工具箱查看本机用法。'
+}
+
 export function buildAiCommandPrompt(markdown: string, commandId?: string) {
-  if (!commandId) return markdown
+  if (!commandId || isMetaphysicsMessage(markdown)) return markdown
   const command = commandDefinitions.find((item) => item.id === commandId)
   if (!command) {
     throw new AiComposerSubmitError(
@@ -49,6 +76,9 @@ export function buildAiCommandPrompt(markdown: string, commandId?: string) {
   }
   if (!markdown.trim()) {
     throw new AiComposerSubmitError('请先输入需要处理的内容。')
+  }
+  if (command.id === 'metaphysics') {
+    return `${command.instruction} ${markdown.trim()}`
   }
   return `${command.instruction}\n\n${markdown.trim()}`
 }

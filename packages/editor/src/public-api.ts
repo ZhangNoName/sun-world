@@ -10,6 +10,9 @@ export type {
   InputState,
 } from './event/inputController'
 export { EditorDocument } from './document/editorDocument'
+export { parseEditorSnapshot } from './document/snapshot'
+export { drawCanvasPreview } from './render/artwork'
+export type { LayerDirection } from './history/layerOrder'
 export type {
   DetachedSubtree,
   DocumentError,
@@ -35,4 +38,10 @@ export {
 export type { ElementPatch, ElementTransform } from './history/documentCommands'
 export type { DocumentRepository } from './persistence/documentRepository'
 export { LocalStorageDocumentRepository } from './persistence/localStorageDocumentRepository'
+export {
+  CanvasConflictError,
+  isCanvasId,
+  LocalCanvasProjects,
+} from './persistence/localCanvasProjects'
+export type { CanvasProject } from './persistence/localCanvasProjects'
 export { MemoryDocumentRepository } from './persistence/memoryDocumentRepository'

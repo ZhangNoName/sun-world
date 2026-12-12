@@ -39,7 +39,7 @@ def get_role_management_service(auth: AuthManager = Depends(get_auth_manager),
 # ------------------------------
 
 @router.post("/", status_code=status.HTTP_201_CREATED, dependencies=[Depends(require_admin_audit)])
-async def create_role(role: RoleCreateModel, request: Request, service: AdminManagementService = Depends(get_role_management_service),
+def create_role(role: RoleCreateModel, request: Request, service: AdminManagementService = Depends(get_role_management_service),
                       audit: AdminAuditContext = Depends(require_admin_audit)):
     role_id = service.execute(request.cookies.get('access_token', ''), 'role.create', role, audit=audit)
     return ok(data={"id": role_id}, msg="创建成功")
@@ -62,7 +62,7 @@ async def list_roles(
     return ok(data=roles, msg="获取成功")
 
 @router.put("/{role_id}", dependencies=[Depends(require_admin_audit)])
-async def update_role(role_id: int, data: RoleUpdateModel, request: Request, service: AdminManagementService = Depends(get_role_management_service),
+def update_role(role_id: int, data: RoleUpdateModel, request: Request, service: AdminManagementService = Depends(get_role_management_service),
                       audit: AdminAuditContext = Depends(require_admin_audit)):
     changes = data.model_dump(exclude_none=True)
     if not changes:
@@ -76,7 +76,7 @@ async def update_role(role_id: int, data: RoleUpdateModel, request: Request, ser
     return ok(data=res, msg="更新成功")
 
 @router.delete("/{role_id}", dependencies=[Depends(require_admin_audit)])
-async def delete_role(role_id: int, request: Request, service: AdminManagementService = Depends(get_role_management_service),
+def delete_role(role_id: int, request: Request, service: AdminManagementService = Depends(get_role_management_service),
                       audit: AdminAuditContext = Depends(require_admin_audit)):
     try:
         res = service.execute(request.cookies.get('access_token', ''), 'role.delete', target_id=role_id, audit=audit)
@@ -89,7 +89,7 @@ async def delete_role(role_id: int, request: Request, service: AdminManagementSe
     return ok(data=True, msg="删除成功")
 
 @router.post("/{role_id}/bind_resources", dependencies=[Depends(require_admin_audit)])
-async def bind_resources(role_id: int, data: BindResourcesModel, request: Request, service: AdminManagementService = Depends(get_role_management_service),
+def bind_resources(role_id: int, data: BindResourcesModel, request: Request, service: AdminManagementService = Depends(get_role_management_service),
                          audit: AdminAuditContext = Depends(require_admin_audit)):
     service.execute(request.cookies.get('access_token', ''), 'role.bind_resources', data, target_id=role_id, audit=audit)
     return ok(data=True, msg="绑定资源成功")

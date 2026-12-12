@@ -16,7 +16,7 @@ from loguru import logger
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from src.controller.auth_manager import AuthManager
 from src.controller.user_manage import UserManager
-from src.core.auth import AuthorizationDenied, Principal
+from src.core.auth import AuthorizationDenied, AuthorizationUnavailable, Principal
 from src.core.auth.session import SessionAuthenticator
 from src.modules.agent_runtime.ledger import family_hash
 from src.modules.agent_runtime.session_authorizer import RunAllowlistPolicy, RunSessionAuthorizer
@@ -167,15 +167,16 @@ class AgentSessionAuthorizerTests(unittest.TestCase):
     def test_role_query_failure_and_redis_revocation_or_failure_deny(self):
         self.bind()
         self.redis.unavailable = True
-        with self.assertRaises(AuthorizationDenied):
+        with self.assertRaises(AuthorizationUnavailable):
             self.authorizer(self.uow, self.row)
         self.redis.unavailable = False
         snapshot = self.redis.sessions.pop(('1', self.device))
-        with self.assertRaises(AuthorizationDenied):
+        with self.assertRaises(AuthorizationDenied) as denied:
             self.authorizer(self.uow, self.row)
+        self.assertNotIsInstance(denied.exception, AuthorizationUnavailable)
         self.redis.sessions[('1', self.device)] = snapshot
         self.database.connection.execute('DROP TABLE roles')
-        with self.assertRaises(AuthorizationDenied):
+        with self.assertRaises(AuthorizationUnavailable):
             self.authorizer(self.uow, self.row)
 
     def test_refresh_in_same_family_updates_token_without_extending_cache_or_deadline(self):

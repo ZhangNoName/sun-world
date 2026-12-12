@@ -100,10 +100,15 @@ if (
   )
 }
 
+const runtimeApiOrigin = 'ENV BLOG_PUBLIC_API_ORIGIN=$BLOG_PUBLIC_API_ORIGIN'
 for (const requiredInstruction of [
+  runtimeApiOrigin,
+  'ARG BLOG_PUBLIC_API_ORIGIN=https://api.sunworld.site',
   'RUN find /usr/share/nginx/html -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +',
   'COPY dist/ /usr/share/nginx/html/',
-  'COPY nginx.conf /etc/nginx/conf.d/default.conf',
+  'COPY nginx.conf /etc/nginx/templates/default.conf.template',
+  'COPY 15-blog-api.envsh /docker-entrypoint.d/15-blog-api.envsh',
+  'COPY blog-api-base.pattern /docker-entrypoint.d/blog-api-base.pattern',
   'EXPOSE 80',
   'CMD ["nginx", "-g", "daemon off;"]',
 ]) {
@@ -116,7 +121,7 @@ for (const requiredInstruction of [
 
 const allowedRuntimeInstruction = /^(?:ARG|FROM|RUN|COPY|EXPOSE|CMD)\s+/i
 const unsupportedRuntimeInstructions = runtimeInstructions.filter(
-  (line) => !allowedRuntimeInstruction.test(line)
+  (line) => line !== runtimeApiOrigin && !allowedRuntimeInstruction.test(line)
 )
 if (unsupportedRuntimeInstructions.length) {
   throw new Error(

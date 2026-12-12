@@ -52,7 +52,7 @@
   height: 100%;
   min-height: 0;
   flex-direction: column;
-  overflow: hidden;
+  overflow: hidden auto;
   font-size: 14px;
 }
 
@@ -204,7 +204,7 @@
 
 .sw-ai-sidebar-recents {
   display: flex;
-  min-height: 0;
+  min-height: 9rem;
   flex: 1;
   flex-direction: column;
   margin-top: 12px;
@@ -229,7 +229,13 @@
   color: var(--sw-ai-text);
 }
 
+.sw-ai-recents-toggle[aria-pressed='true'] {
+  color: var(--sw-ai-text);
+  box-shadow: inset 0 -2px currentColor;
+}
+
 .sw-ai-sidebar-section-head > button:last-child {
+  margin-inline-start: auto;
   color: var(--sw-ai-muted);
 }
 
@@ -244,6 +250,22 @@
 
 .sw-ai-conversation-list button {
   flex: 0 0 36px;
+}
+
+.sw-ai-history-row {
+  display: grid;
+  flex: none;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.sw-ai-history-row [aria-haspopup='menu'] {
+  width: 36px;
+  justify-content: center;
+  padding: 0;
+}
+
+.sw-ai-history-row p {
+  grid-column: 1 / -1;
 }
 
 .sw-ai-conversation-list button[aria-current='page'] {
@@ -431,6 +453,18 @@
   transform: translateX(var(--sun-chat-content-offset));
 }
 
+.sw-ai-older-messages {
+  min-width: 0;
+  scroll-margin-top: 3.5rem;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+
+.sw-ai-older-messages [role='alert'],
+.sw-ai-history-row [role='alert'] {
+  color: var(--destructive);
+}
+
 .sw-ai-message {
   min-width: 0;
 }
@@ -475,6 +509,29 @@
 
 .sw-ai-message--user .sw-ai-message-actions {
   justify-content: flex-end;
+}
+
+.sw-ai-message-files {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+  justify-items: end;
+  margin-bottom: 6px;
+}
+
+.sw-ai-message-files button {
+  min-width: 0;
+  max-width: 100%;
+  min-height: 36px;
+}
+
+.sw-ai-message-files button small {
+  flex: none;
+}
+
+.sw-ai-message-files button span {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .sw-ai-message--user .sw-ai-message-content {

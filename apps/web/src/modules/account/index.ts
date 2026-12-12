@@ -31,6 +31,14 @@ export const accountModule: AppModule = {
       meta: { module: 'account', title: '登录 - Sun World', ...authMeta },
     },
     {
+      path: '/forgot-password',
+      lazy: async () => ({
+        Component: (await import('@/pages/login/PasswordRecoveryPage'))
+          .PasswordRecoveryPage,
+      }),
+      meta: { module: 'account', title: '找回密码 - Sun World', ...authMeta },
+    },
+    {
       path: '/register',
       lazy: register,
       meta: { module: 'account', title: '注册 - Sun World', ...authMeta },

@@ -621,6 +621,10 @@ class MySqlAiRepositoryTransactionTests(unittest.TestCase):
                     "created_at": datetime.now(timezone.utc),
                 }
 
+            def fetch_all(self, statement, parameters=None):
+                self.calls.append(("fetch_all", statement, parameters))
+                return []
+
             def execute(self, statement, parameters=None):
                 self.calls.append(("execute", statement, parameters))
                 return 1
@@ -650,10 +654,13 @@ class MySqlAiRepositoryTransactionTests(unittest.TestCase):
         self.assertIn("ai_messages", statements[1])
         self.assertIn("FOR UPDATE", statements[1])
         self.assertIn("DELETE f FROM ai_message_feedback", statements[2])
-        self.assertIn("DELETE FROM ai_messages", statements[3])
-        self.assertIn("UPDATE ai_messages", statements[4])
-        self.assertIn("UPDATE ai_conversations", statements[5])
-        self.assertEqual(statements[6], "COMMIT")
+        self.assertIn("DELETE a FROM ai_message_attachments", statements[3])
+        self.assertIn("DELETE FROM ai_messages", statements[4])
+        self.assertIn("UPDATE ai_messages", statements[5])
+        self.assertIn("FROM ai_message_attachments", statements[6])
+        self.assertNotIn("content", statements[6])
+        self.assertIn("UPDATE ai_conversations", statements[7])
+        self.assertEqual(statements[8], "COMMIT")
         self.assertEqual(message.conversation_id, "conv-1")
         self.assertEqual(message.blocks[0].text, "edited")
         self.assertFalse(database.uow.rolled_back)

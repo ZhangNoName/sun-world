@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { memo, useEffect, useState, type ReactNode } from 'react'
 import { SunIcon } from '@sun-world/icons/react'
 import { Button } from '@sun-world/base-ui/button'
 import { Label } from '@sun-world/base-ui/label'
@@ -8,6 +8,8 @@ import { SwTooltip } from '@sun-world/ui/sw-tooltip'
 
 import { AiBlockRenderer } from './AiBlockRenderer'
 import type { AiRendererRegistry, AiUiMessage } from './types'
+
+const MessageBlock = memo(AiBlockRenderer)
 
 const messageTime = new Intl.DateTimeFormat('zh-CN', {
   year: 'numeric',
@@ -25,13 +27,17 @@ export function AiMessageView({
   renderers,
   onEdit,
   onRegenerate,
+  onDownloadAttachment,
   onFeedback,
+  answerAction,
 }: {
+  answerAction?: ReactNode
   message: AiUiMessage
   busy?: boolean
   renderers?: AiRendererRegistry
   onEdit: (messageId: string, content: string) => void
   onRegenerate: (messageId: string) => void
+  onDownloadAttachment?: (messageId: string, index: number) => Promise<void>
   onFeedback: (messageId: string, value: 'like' | 'dislike' | 'none') => void
 }) {
   const [editing, setEditing] = useState(false)
@@ -81,8 +87,18 @@ export function AiMessageView({
           <AiBlockRenderer block={{ type: 'text', text: reasoningSummary }} />
         </SwCollapsible>
       ) : null}
+      {message.role === 'user' && message.attachments?.length ? (
+        <MessageFiles
+          key={message.id}
+          message={message}
+          download={onDownloadAttachment}
+        />
+      ) : null}
       {editing ? (
         <div className="sw-ai-message-editor">
+          {message.attachments?.length ? (
+            <small>编辑后仍会把原附件发给原模型。</small>
+          ) : null}
           <Label htmlFor={`edit-${message.id}`}>编辑消息内容</Label>
           <Textarea
             id={`edit-${message.id}`}
@@ -93,7 +109,7 @@ export function AiMessageView({
             <Button
               size="sm"
               aria-label="保存编辑"
-              disabled={busy || !draft.trim()}
+              disabled={busy || message.filesPending || !draft.trim()}
               onClick={() => {
                 const value = draft.trim()
                 if (!value) return
@@ -139,11 +155,7 @@ export function AiMessageView({
             tabIndex={showTime ? 0 : undefined}
           >
             {message.blocks.map((block, index) => (
-              <AiBlockRenderer
-                key={index}
-                block={block}
-                renderers={renderers}
-              />
+              <MessageBlock key={index} block={block} renderers={renderers} />
             ))}
           </div>
         </SwTooltip>
@@ -164,7 +176,7 @@ export function AiMessageView({
             <ActionButton
               label="编辑消息"
               icon="edit"
-              disabled={busy}
+              disabled={busy || message.filesPending}
               onClick={() => {
                 setDraft(messageText(message))
                 setEditing(true)
@@ -203,6 +215,7 @@ export function AiMessageView({
               />
             </>
           ) : null}
+          {assistant && message.status === 'completed' ? answerAction : null}
           <span
             className={copyState === 'error' ? undefined : 'sr-only'}
             role="status"
@@ -213,10 +226,82 @@ export function AiMessageView({
                 ? '复制失败'
                 : ''}
           </span>
+          {assistant && message.model ? (
+            <span
+              className="sw-ai-message-metrics truncate"
+              title={message.model}
+            >
+              {message.model}
+            </span>
+          ) : null}
           {message.metrics ? <MessageMetrics {...message.metrics} /> : null}
         </footer>
       ) : null}
+      {assistant && message.feedbackError ? (
+        <span className="sw-ai-message-status" role="alert">
+          反馈未保存，请重新点赞或点踩。
+        </span>
+      ) : null}
     </article>
+  )
+}
+
+function attachmentSize(bytes: number) {
+  return bytes < 1024
+    ? bytes + ' B'
+    : Math.round((bytes / 1024) * 10) / 10 + ' KiB'
+}
+
+function MessageFiles({
+  message,
+  download,
+}: {
+  message: AiUiMessage
+  download?: (messageId: string, index: number) => Promise<void>
+}) {
+  const [loading, setLoading] = useState<number>()
+  const [error, setError] = useState(false)
+  return (
+    <div className="sw-ai-message-files" aria-label="消息附件" role="group">
+      {message.attachments?.map((file, index) => (
+        <Button
+          variant="outline"
+          size="sm"
+          key={index}
+          disabled={!download || message.filesPending || loading !== undefined}
+          aria-label={'下载附件 ' + file.filename}
+          title={file.filename}
+          onClick={async () => {
+            if (!download) return
+            setError(false)
+            setLoading(index)
+            try {
+              await download(message.id, index)
+            } catch {
+              setError(true)
+            } finally {
+              setLoading(undefined)
+            }
+          }}
+        >
+          <SunIcon
+            name={
+              /\.(png|jpe?g|webp)$/i.test(file.filename) ? 'image' : 'file-text'
+            }
+            size="xs"
+          />
+          <span>{file.filename}</span>
+          <small>
+            {message.filesPending
+              ? '待确认'
+              : loading === index
+                ? '下载中…'
+                : (download ? '下载 · ' : '') + attachmentSize(file.size)}
+          </small>
+        </Button>
+      ))}
+      {error && <small role="alert">下载失败，请重新登录或重试。</small>}
+    </div>
   )
 }
 

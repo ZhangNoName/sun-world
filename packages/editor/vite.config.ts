@@ -8,7 +8,7 @@ export default defineConfig({
     lib: {
       entry: path.resolve(__dirname, 'src/index.ts'),
       name: 'SunWorldEditor',
-      fileName: (format) => `editor.${format}.js`,
+      fileName: (format) => (format === 'cjs' ? 'editor.cjs' : 'editor.es.js'),
       formats: ['es', 'cjs'],
     },
     rollupOptions: {

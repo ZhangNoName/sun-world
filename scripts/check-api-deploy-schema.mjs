@@ -264,7 +264,7 @@ if (workflow) {
     'sudo docker start sun-world-api',
     'sudo systemctl disable blog-api.service',
     'restore_identity_api',
-    'Deferring frontend cutover until the scoped API cutover is healthy.',
+    'verify_article_api',
     'No frontend post-deploy health check needed for API-only scoped cutover.',
     'LEGACY_FRONTEND_CONTAINER_ID=',
     'LEGACY_FRONTEND_IMAGE=',
@@ -288,7 +288,7 @@ if (workflow) {
     'sun-world-api-candidate',
     'sudo docker run -d --name sun-world-api-candidate --network host',
     '-e BLOG_PORT=18000',
-    'curl -fsS http://127.0.0.1:18000/healthz',
+    'verify_api_ready http://127.0.0.1:18000/readyz',
     'sudo docker inspect --format',
     'sudo docker logs --tail 120 sun-world-api-candidate',
     'sudo systemctl stop blog-api.service',
@@ -296,11 +296,11 @@ if (workflow) {
     'sudo docker run -d --restart unless-stopped --name sun-world-api --network host',
     '-e BLOG_PORT=8000',
     'API_READY=false',
-    'curl -fsS http://127.0.0.1:8000/healthz',
+    'verify_api_ready http://127.0.0.1:8000/readyz',
     'sudo docker logs --tail 120 sun-world-api',
-    'sudo systemctl enable blog-api.service',
-    'sudo systemctl start blog-api.service',
-    'https://api.sunworld.site/healthz',
+    'trap full_exit_trap EXIT',
+    'if [ -n "$PREVIOUS_API_CONTAINER_ID" ] && sudo docker container inspect sun-world-api-identity-backup',
+    'https://api.sunworld.site/readyz',
     '. /home/lighthouse/.config/blog_end/auth.env',
   ]
 
@@ -511,7 +511,7 @@ if (workflow) {
   )
   const identityApplyIndex = remoteDeploy.indexOf(identityApplyCommand)
   const publicApiHealthIndex = remoteDeploy.indexOf(
-    'curl -fsS https://api.sunworld.site/healthz'
+    'verify_api_ready https://api.sunworld.site/readyz'
   )
   const candidateQqMethodIndex = remoteDeploy.indexOf(
     'http://127.0.0.1:18000/auth/methods'
@@ -529,10 +529,10 @@ if (workflow) {
     'sudo docker rename my-frontend my-frontend-identity-backup'
   )
   const frontendLocalHealthIndex = remoteDeploy.lastIndexOf(
-    'curl -fsSI http://127.0.0.1:8081'
+    'verify_blog_origin http://127.0.0.1:8081 "$EXPECTED_BLOG_MANIFEST"'
   )
   const frontendPublicHealthIndex = remoteDeploy.lastIndexOf(
-    'curl -fsSI https://sunworld.site'
+    'verify_blog_origin https://blog.sunworld.site "$EXPECTED_BLOG_MANIFEST"'
   )
   if (
     currentApiStopIndex < 0 ||
@@ -658,7 +658,7 @@ if (workflow) {
     frontendRollbackStart
   )
   const frontendTrapIndex = remoteDeploy.indexOf(
-    'trap identity_frontend_exit_trap EXIT',
+    'trap full_exit_trap EXIT',
     frontendRollbackStart
   )
   const frontendRenameIndex = remoteDeploy.indexOf(
@@ -700,15 +700,11 @@ if (workflow) {
     'FRONTEND_READY=false'
   )
   const finalFrontendLocalGateIndex = remoteDeploy.indexOf(
-    'curl -fsSI http://127.0.0.1:8081 >/dev/null &&',
+    'verify_blog_origin http://127.0.0.1:8081 "$EXPECTED_BLOG_MANIFEST" "$WEB_CHANGED" &&',
     finalFrontendGateStart
   )
-  const finalFrontendPrimaryGateIndex = remoteDeploy.indexOf(
-    'curl -fsSI https://sunworld.site >/dev/null &&',
-    finalFrontendGateStart
-  )
-  const finalFrontendWwwGateIndex = remoteDeploy.indexOf(
-    'curl -fsSI https://www.sunworld.site >/dev/null; then',
+  const finalFrontendBlogGateIndex = remoteDeploy.indexOf(
+    'verify_blog_origin https://blog.sunworld.site "$EXPECTED_BLOG_MANIFEST" "$WEB_CHANGED"; then',
     finalFrontendGateStart
   )
   const finalFrontendReadyIndex = remoteDeploy.indexOf(
@@ -718,12 +714,11 @@ if (workflow) {
   if (
     finalFrontendGateStart < 0 ||
     finalFrontendLocalGateIndex < finalFrontendGateStart ||
-    finalFrontendPrimaryGateIndex < finalFrontendLocalGateIndex ||
-    finalFrontendWwwGateIndex < finalFrontendPrimaryGateIndex ||
-    finalFrontendReadyIndex < finalFrontendWwwGateIndex
+    finalFrontendBlogGateIndex < finalFrontendLocalGateIndex ||
+    finalFrontendReadyIndex < finalFrontendBlogGateIndex
   ) {
     violations.push(
-      'frontend success must recheck direct local port 8081 plus both public domains before releasing rollback'
+      'frontend success must match the expected blog release on local port 8081 and the public blog origin before releasing rollback'
     )
   }
   if (workflow.includes('cancel-in-progress: true')) {
@@ -756,7 +751,7 @@ if (googleOutboundPreflight) {
     'Google login runtime is not production-safe.',
     'EXPECTED_PUBLIC_ORIGINS',
     '"AUTH_PUBLIC_API_ORIGIN": "https://api.sunworld.site"',
-    '"AUTH_PUBLIC_WEB_ORIGIN": "https://sunworld.site"',
+    '"AUTH_PUBLIC_WEB_ORIGIN": "https://blog.sunworld.site"',
     '_public_origins_are_production_safe()',
     'Google login public origins are not production-safe.',
     'OAuthProviderRegistry.from_env()',
@@ -791,7 +786,7 @@ if (qqOutboundPreflight) {
     'QQ login runtime is not production-safe.',
     'EXPECTED_PUBLIC_ORIGINS',
     '"AUTH_PUBLIC_API_ORIGIN": "https://api.sunworld.site"',
-    '"AUTH_PUBLIC_WEB_ORIGIN": "https://sunworld.site"',
+    '"AUTH_PUBLIC_WEB_ORIGIN": "https://blog.sunworld.site"',
     '_public_origins_are_production_safe()',
     'QQ login public origins are not production-safe.',
     'OAuthProviderRegistry.from_env()',

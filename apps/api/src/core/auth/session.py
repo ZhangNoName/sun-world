@@ -3,7 +3,7 @@
 import hashlib
 import hmac
 
-from jose import jwt
+from jose import JWTError, jwt
 
 from . import AuthorizationDenied, AuthorizationUnavailable, Principal
 
@@ -21,6 +21,10 @@ class SessionAuthenticator:
                 if getattr(uow, "isolation_level", None) != "READ COMMITTED":
                     raise AuthorizationUnavailable("Current authorization unavailable")
                 user = self.auth_manager.get_user_from_token(access_token, check_redis=True, uow=uow)
+        except AuthorizationDenied:
+            raise
+        except JWTError:
+            raise AuthorizationDenied("Active login required") from None
         except Exception:
             raise AuthorizationUnavailable("Current authorization unavailable") from None
         try:
@@ -70,7 +74,10 @@ class SessionAuthenticator:
             expected = hashlib.sha256(f"{user_id}:{family}".encode()).hexdigest()
             if not isinstance(reference, str) or not hmac.compare_digest(reference, expected):
                 raise ValueError("Binding mismatch")
-            snapshot = self.auth_manager.db.get_session_token_snapshot(user_id=str(user_id), device_id=device)
+            try:
+                snapshot = self.auth_manager.db.get_session_token_snapshot(user_id=str(user_id), device_id=device)
+            except Exception:
+                raise AuthorizationUnavailable("Current authorization unavailable") from None
             if not isinstance(snapshot, (tuple, list)) or len(snapshot) != 3:
                 raise ValueError("Inactive bound session")
             current, refresh, current_family = snapshot
@@ -82,5 +89,7 @@ class SessionAuthenticator:
                     or current_payload.get("device") != device):
                 raise ValueError("Successor binding mismatch")
             return subject, current
+        except AuthorizationUnavailable:
+            raise
         except Exception:
             raise AuthorizationDenied("Active bound session required") from None

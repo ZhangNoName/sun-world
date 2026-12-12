@@ -16,7 +16,7 @@ import tarfile
 import tempfile
 from typing import Iterable
 import unicodedata
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 
 MAX_ARCHIVE_BYTES = 256 * 1024 * 1024
@@ -102,12 +102,14 @@ def _require_https_url(value: object, label: str) -> str:
     try:
         parsed = urlsplit(value)
         hostname = parsed.hostname
+        port = parsed.port
     except ValueError as exc:
         raise ArtifactValidationError(f"{label} must be a non-empty HTTPS URL") from exc
     if (
         parsed.scheme != "https"
         or not parsed.netloc
         or not hostname
+        or port == 0
         or parsed.username is not None
         or parsed.password is not None
     ):
@@ -263,7 +265,12 @@ def _validate_manifest(
         {"vite_base_url", "vite_telemetry_endpoint"},
         "manifest build",
     )
-    _require_https_url(build["vite_base_url"], "manifest build.vite_base_url")
+    api_base = _require_https_url(build["vite_base_url"], "manifest build.vite_base_url")
+    # Use the same wire-level URL grammar as the SSG and the Nginx template.
+    pattern = Path(__file__).with_name("blog-api-base.pattern").read_text("ascii").strip()
+    encoded = re.sub(r"[^\x00-\x7f]+", lambda match: quote(match[0], safe=""), api_base)
+    if not re.fullmatch(pattern, encoded):
+        raise ArtifactValidationError("Unsupported manifest build.vite_base_url for the article upstream")
     _require_https_url(
         build["vite_telemetry_endpoint"],
         "manifest build.vite_telemetry_endpoint",
@@ -459,14 +466,14 @@ def _extract_members(
         _create_directory(target.parent)
         _copy_regular_file(archive, member, target, manifest_files[relative_path])
 
-    for required_file in ("dist/index.html", "dist/spa.html"):
+    for required_file in ("dist/index.html", "dist/spa.html", "dist/_article-app-head.html"):
         required_path = _safe_target(staging, required_file)
         try:
             metadata = required_path.lstat()
         except OSError as exc:
             raise ArtifactValidationError(f"artifact is missing {required_file}") from exc
-        if not stat.S_ISREG(metadata.st_mode):
-            raise ArtifactValidationError(f"artifact is missing {required_file}")
+        if not stat.S_ISREG(metadata.st_mode) or metadata.st_size == 0:
+            raise ArtifactValidationError(f"artifact is missing or has an empty {required_file}")
 
     assets_path = _safe_target(staging, "dist/assets")
     try:

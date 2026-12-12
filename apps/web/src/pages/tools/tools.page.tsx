@@ -32,6 +32,12 @@ const tools: Array<{
     description: '播放 HLS 视频并支持自定义视频地址。',
     icon: 'image',
   },
+  {
+    path: '/tools/metaphysics',
+    title: '命运 · 观象',
+    description: '查看八字、六爻与黄历的计算方式和本机用法。',
+    icon: 'calendar',
+  },
 ]
 
 export default function ToolsPage() {

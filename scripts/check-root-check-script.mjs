@@ -29,6 +29,10 @@ if (!checkRunner.includes("args: ['test:agent-worker']")) {
   violations.push('root check runner must execute Agent Worker protocol tests')
 }
 
+if (!checkRunner.includes("args: ['test:editor']")) {
+  violations.push('root check runner must execute editor tests')
+}
+
 for (const [name, command] of Object.entries(packageJson.scripts ?? {})) {
   if (name.startsWith('check') && /\bbash\b/.test(String(command))) {
     violations.push(`check script ${name} must not depend on bash`)

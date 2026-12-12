@@ -15,7 +15,7 @@ for (const snippet of [
   "root: loader.closest('.app-container')",
   "rootMargin: '480px 0px'",
   'className="blog-feed__load-sentinel"',
-  'blog.items.length, blog.loadMore',
+  'blog.failedPage !== null',
   'observer.disconnect()',
 ])
   if (!feed.includes(snippet))

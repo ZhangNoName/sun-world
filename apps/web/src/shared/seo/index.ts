@@ -137,6 +137,9 @@ export function useJsonLd(
   const value = typeof input === 'function' ? input() : input
   const signature = JSON.stringify(value)
   useEffect(() => {
+    document.head
+      .querySelector('script[type="application/ld+json"][data-ssg]')
+      ?.remove()
     const selector = `script[data-json-ld="${CSS.escape(key)}"]`
     document.head.querySelector(selector)?.remove()
     if (!value) return

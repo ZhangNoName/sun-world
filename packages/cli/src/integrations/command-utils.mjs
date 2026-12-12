@@ -1,3 +1,13 @@
+export function validateProcessStdin(value) {
+  if (
+    value !== undefined &&
+    (typeof value !== 'string' || Buffer.byteLength(value) > 1024 * 1024)
+  ) {
+    throw new Error('Integration stdin must be text of at most 1 MiB.')
+  }
+  return value
+}
+
 export function fixedCommand(argumentsList, { redactValueFlags = [] } = {}) {
   const values = [...argumentsList]
   return {

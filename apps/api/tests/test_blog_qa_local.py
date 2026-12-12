@@ -4,7 +4,7 @@ import sys
 import tempfile
 import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import AsyncMock, Mock, patch
 from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
@@ -245,6 +245,35 @@ class BlogQaLocalRuntimeTests(unittest.IsolatedAsyncioTestCase):
                 with patch("asyncio.create_subprocess_exec", side_effect=OSError("synthetic spawn failure")):
                     with self.assertRaises(OSError):
                         await self.runtime.run_worker({"id": self.run_id}, {})
+            self.assertFalse(workspace.exists())
+
+    async def test_disconnect_drains_cleanup_after_worker_finishes(self):
+        entered_stop = asyncio.Event()
+        release_stop = asyncio.Event()
+        stopped = asyncio.Event()
+
+        async def stop(_process):
+            entered_stop.set()
+            await release_stop.wait()
+            stopped.set()
+
+        process = Mock(returncode=0)
+        process.stdin.drain = AsyncMock()
+        process.stdout.readline = AsyncMock(return_value=b'{}\n')
+        process.wait = AsyncMock(return_value=0)
+        with tempfile.TemporaryDirectory() as temp:
+            workspace = Path(temp) / 'tmp' / ('run-' + self.run_id)
+            workspace.mkdir(parents=True)
+            with patch.dict('os.environ', DSH_LOCAL_WORKER_DIR=temp, DSH_LOCAL_NODE='/usr/bin/false'), \
+                    patch('asyncio.create_subprocess_exec', new_callable=AsyncMock, return_value=process), \
+                    patch.object(self.runtime, 'stop_process', stop):
+                task = asyncio.create_task(self.runtime.run_worker({'id': self.run_id}, {}))
+                await asyncio.wait_for(entered_stop.wait(), timeout=2)
+                task.cancel()
+                release_stop.set()
+                with self.assertRaises(asyncio.CancelledError):
+                    await task
+            self.assertTrue(stopped.is_set())
             self.assertFalse(workspace.exists())
 
 

@@ -25,7 +25,6 @@ from src.core.audit_log import audit_log
 from src.core.error_codes import (
     AUTH_FORBIDDEN,
     AUTH_LOGIN_FAILED,
-    AUTH_NOT_IMPLEMENTED,
     AUTH_REGISTER_CONFLICT,
     AUTH_TOKEN_EXPIRED,
     AUTH_UNAUTHORIZED,
@@ -37,8 +36,6 @@ from src.type.auth_type import (
     AuthSession,
     LoginModel,
     RegisterModel,
-    ResetPasswordModel,
-    ResetPasswordRequest,
     TokenModel,
 )
 from src.type.user_type import User
@@ -177,16 +174,6 @@ def get_auth_manager() -> AuthManager:
 
 def _error_detail(code: str, message: str) -> dict[str, str]:
     return {"code": code, "message": message}
-
-
-def _not_implemented(feature: str) -> HTTPException:
-    return HTTPException(
-        status_code=status.HTTP_501_NOT_IMPLEMENTED,
-        detail=_error_detail(
-            AUTH_NOT_IMPLEMENTED,
-            f"{feature} is not available yet.",
-        ),
-    )
 
 
 def get_current_user(
@@ -514,20 +501,6 @@ async def login(
         },
         msg="登录成功",
     )
-
-
-@router.post("/reset_password/request", response_model=ApiResponse[None])
-async def request_reset_password(
-    req: ResetPasswordRequest, auth: AuthManager = Depends(get_auth_manager)
-):
-    raise _not_implemented("Password reset requests")
-
-
-@router.post("/reset_password", response_model=ApiResponse[None])
-async def reset_password(
-    req: ResetPasswordModel, auth: AuthManager = Depends(get_auth_manager)
-):
-    raise _not_implemented("Password reset")
 
 
 @router.post("/logout", response_model=ApiResponse[None])

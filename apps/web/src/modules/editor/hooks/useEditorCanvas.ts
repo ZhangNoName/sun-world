@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
+  CanvasConflictError,
   SWEditor,
   type HistoryState,
   type NodeInfo,
@@ -16,7 +17,15 @@ export interface EditorElementPatch {
   visible?: boolean
   locked?: boolean
 }
-export interface EditorCanvasAdapter {
+export interface EditorCanvasAdapter extends Pick<
+  SWEditor,
+  | 'moveSelection'
+  | 'canMoveSelection'
+  | 'exportSnapshot'
+  | 'importSnapshot'
+  | 'exportPng'
+> {
+  readonly ready?: Promise<void>
   readonly zoom: number
   setTool(name: ToolName): void
   getActiveToolName(): ToolName | null
@@ -36,6 +45,7 @@ export interface EditorCanvasAdapter {
   ): void
   getElementPanelAttrs?(id: string): EditorElementPatch | null
   updateElement(id: string, patch: EditorElementPatch): void
+  registerKeyHandler?(id: string, action: () => void): void
   save(): void | Promise<void>
   destroy(): void
 }
@@ -48,56 +58,115 @@ export function useEditorCanvas(
   factory: EditorFactory = createEditor
 ) {
   const [editor, setEditor] = useState<EditorCanvasAdapter | null>(null)
+  const [loadFailed, setLoadFailed] = useState(false)
   const [activeTool, setActiveTool] = useState<ToolName | null>(null)
   const [zoom, setZoom] = useState(1)
   const [nodes, setNodes] = useState<NodeInfo[]>([])
-  const [selectedId, setSelectedId] = useState<string | null>(null)
   const [selectedIds, setSelectedIds] = useState<readonly string[]>([])
+  const selectedId = selectedIds.length === 1 ? selectedIds[0] : null
   const [canUndo, setCanUndo] = useState(false)
   const [canRedo, setCanRedo] = useState(false)
   const [saveStatus, setSaveStatus] = useState<
-    'idle' | 'saving' | 'saved' | 'error'
+    'idle' | 'dirty' | 'saving' | 'saved' | 'error' | 'conflict'
   >('idle')
-  const selectedIdsRef = useRef<readonly string[]>([])
+  const saveRef = useRef<(() => Promise<boolean>) | null>(null)
+  const selectedIdRef = useRef<string | null>(null)
   const [selectedAttrs, setSelectedAttrs] = useState<EditorElementPatch | null>(
     null
   )
 
   useEffect(() => {
     if (!host) return
-    const instance = factory(host)
-    setEditor(instance)
+    let instance: EditorCanvasAdapter
+    setLoadFailed(false)
+    try {
+      instance = factory(host)
+    } catch {
+      setLoadFailed(true)
+      return
+    }
+    setNodes([])
+    setCanUndo(false)
+    setCanRedo(false)
     setActiveTool(instance.getActiveToolName())
     setZoom(instance.zoom)
+    setSaveStatus('idle')
+    let active = true
+    let ready = !instance.ready
+    if (instance.ready) {
+      void instance.ready.then(
+        () => {
+          if (!active) return
+          ready = true
+          setEditor(instance)
+        },
+        () => {
+          if (active) setLoadFailed(true)
+        }
+      )
+    } else setEditor(instance)
+    let saving = false
+    let revision = 0
+    const saveDocument = async () => {
+      if (!active || !ready || saving) return false
+      saving = true
+      const snapshot = revision
+      setSaveStatus('saving')
+      try {
+        await instance.save()
+        const current = active && snapshot === revision
+        if (active) setSaveStatus(current ? 'saved' : 'dirty')
+        return current
+      } catch (error) {
+        if (active)
+          setSaveStatus(
+            error instanceof CanvasConflictError ? 'conflict' : 'error'
+          )
+        return false
+      } finally {
+        saving = false
+      }
+    }
+    saveRef.current = saveDocument
+    instance.registerKeyHandler?.('save', () => void saveDocument())
+    const refreshSelection = () => {
+      const id = selectedIdRef.current
+      setSelectedAttrs(
+        id ? (instance.getElementPanelAttrs?.(id) ?? null) : null
+      )
+    }
     const cleanups = [
       instance.toolChanged(() => setActiveTool(instance.getActiveToolName())),
       instance.onZoomChange(setZoom),
       instance.elementTreeChanged(setNodes),
-      instance.elementManagerChanged(() => {
-        const ids = selectedIdsRef.current
-        if (ids.length === 1) {
-          setSelectedAttrs(instance.getElementPanelAttrs?.(ids[0]) ?? null)
-        }
-      }),
+      instance.elementManagerChanged(refreshSelection),
       instance.historyChanged((state) => {
         setCanUndo(state.canUndo)
         setCanRedo(state.canRedo)
+        if (state.canUndo || state.canRedo) {
+          ++revision
+          setSaveStatus((status) =>
+            status === 'saving' || status === 'error' || status === 'conflict'
+              ? status
+              : 'dirty'
+          )
+        }
       }),
       instance.selectionChanged((ids) => {
-        selectedIdsRef.current = [...ids]
+        selectedIdRef.current = ids.length === 1 ? ids[0] : null
         setSelectedIds([...ids])
-        setSelectedId(ids.length === 1 ? ids[0] : null)
-        setSelectedAttrs(
-          ids.length === 1
-            ? (instance.getElementPanelAttrs?.(ids[0]) ?? null)
-            : null
-        )
+        refreshSelection()
       }),
     ]
     return () => {
+      active = false
+      saveRef.current = null
+      selectedIdRef.current = null
       cleanups.forEach((cleanup) => cleanup?.())
       instance.destroy()
       setEditor(null)
+      setSelectedIds([])
+      setSelectedAttrs(null)
     }
   }, [factory, host])
 
@@ -108,16 +177,13 @@ export function useEditorCanvas(
   const selectNode = useCallback(
     (id: string, modifiers?: { additive?: boolean; toggle?: boolean }) => {
       editor?.selectElement(id, modifiers)
-      setSelectedId(id)
-      setSelectedAttrs(editor?.getElementPanelAttrs?.(id) ?? null)
     },
     [editor]
   )
   const updateSelected = useCallback(
     (patch: EditorElementPatch) => {
-      if (!editor || !selectedId) return
+      if (!editor || !selectedId || selectedId !== selectedIdRef.current) return
       editor.updateElement(selectedId, patch)
-      setSelectedAttrs((current) => ({ ...current, ...patch }))
     },
     [editor, selectedId]
   )
@@ -125,20 +191,18 @@ export function useEditorCanvas(
     () => findNode(nodes, selectedId),
     [nodes, selectedId]
   )
+  const persist = useCallback(
+    async () => (await saveRef.current?.()) ?? false,
+    []
+  )
   const save = useCallback(async () => {
-    if (!editor) return
-    setSaveStatus('saving')
-    try {
-      await editor.save()
-      setSaveStatus('saved')
-    } catch (error) {
-      setSaveStatus('error')
-      throw error
-    }
-  }, [editor])
+    await persist()
+  }, [persist])
 
   return {
     editor,
+    loadFailed,
+    persist,
     activeTool,
     zoom,
     nodes,

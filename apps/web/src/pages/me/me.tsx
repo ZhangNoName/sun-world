@@ -192,7 +192,6 @@ export function MePage() {
         <div>
           <span className="me-eyebrow">Sun World 账号</span>
           <h1>{user.name || 'Sun World 用户'}</h1>
-          <p>你的登录方式与 AI 工作空间都归属于同一个账号。</p>
         </div>
         <Link className="me-link-button me-link-button--primary" to="/aigc">
           <SunIcon name="message-circle" />

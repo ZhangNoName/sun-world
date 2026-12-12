@@ -36,6 +36,7 @@ const emptyModel: AdminAiProviderInput = {
   default_base_url: '',
   default_model: '',
   auth_mode: 'none',
+  supports_images: false,
   api_key: null,
   clear_api_key: false,
   is_enabled: true,
@@ -230,6 +231,11 @@ export default function ManageProvidersDataPage() {
       : []),
     { name: 'sort_order', label: copy.models.sortOrder, type: 'number' },
     {
+      name: 'supports_images',
+      label: copy.models.supportsImages,
+      type: 'switch',
+    },
+    {
       name: 'is_enabled',
       label: copy.models.enabled,
       type: 'switch',
@@ -264,6 +270,7 @@ export default function ManageProvidersDataPage() {
       default_base_url: String(values.default_base_url ?? '').trim() || null,
       default_model: String(values.default_model ?? '').trim() || null,
       auth_mode: authMode,
+      supports_images: Boolean(values.supports_images),
       api_key: authMode === 'bearer' && apiKey ? apiKey : null,
       clear_api_key: false,
       is_enabled: isDefault || Boolean(values.is_enabled),
@@ -388,6 +395,9 @@ export default function ManageProvidersDataPage() {
               setEditor((current) => {
                 if (!current) return current
                 const values = { ...current.values, [name]: value }
+                if (name === 'default_model' || name === 'default_base_url') {
+                  values.supports_images = false
+                }
                 if (name === 'auth_mode' && value === 'none') {
                   values.api_key = null
                 }
@@ -423,6 +433,7 @@ function modelInput(
     default_base_url: row.default_base_url ?? null,
     default_model: row.default_model ?? null,
     auth_mode: normalizeAuthMode(row.auth_mode),
+    supports_images: row.supports_images === true,
     api_key: null,
     clear_api_key: false,
     is_enabled: row.is_enabled,

@@ -73,6 +73,11 @@ export const manageNavTree: ManageNavItem[] = [
         icon: 'file-text',
         route: '/manage/content/blog',
       },
+      {
+        labelKey: 'comments',
+        icon: 'file-text',
+        route: '/manage/content/comments',
+      },
     ],
   },
   {
@@ -83,6 +88,11 @@ export const manageNavTree: ManageNavItem[] = [
         labelKey: 'models',
         icon: 'list',
         route: '/manage/ai/models',
+      },
+      {
+        labelKey: 'aiOperations',
+        icon: 'list',
+        route: '/manage/ai/operations',
       },
     ],
   },
@@ -139,7 +149,7 @@ export function ManageLayout() {
   }, [hidden])
   useEffect(() => {
     setMobileOpen(false)
-  }, [location.pathname])
+  }, [location.key])
 
   const activeItem = useMemo(
     () => findNavItem(manageNavTree, location.pathname),

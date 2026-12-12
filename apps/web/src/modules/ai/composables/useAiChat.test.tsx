@@ -18,6 +18,12 @@ import {
   updateAiSkill,
 } from '../api'
 import { useAiChat } from './useAiChat'
+import { useMetaphysicsAvailability } from './useMetaphysicsAvailability'
+
+vi.mock('./useMetaphysicsAvailability', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./useMetaphysicsAvailability')>()),
+  useMetaphysicsAvailability: vi.fn(),
+}))
 
 vi.mock('../api', () => ({
   fetchAiConversation: vi.fn().mockResolvedValue(null),
@@ -67,6 +73,7 @@ const payload = (markdown: string) => ({
 function aiEvent(
   type:
     | 'run.started'
+    | 'run.failed'
     | 'content.delta'
     | 'component.upsert'
     | 'message.completed',
@@ -87,6 +94,7 @@ function aiEvent(
 
 describe('useAiChat', () => {
   beforeEach(() => {
+    vi.mocked(useMetaphysicsAvailability).mockReturnValue('available')
     authState.user = null
     providers.mockResolvedValue([])
     profiles.mockResolvedValue([])
@@ -491,6 +499,101 @@ describe('useAiChat', () => {
     expect(stream.mock.calls[1]?.[0].parent_message_id).toBeNull()
   })
 
+  it('reuses the guest turn for edits and retries, and preserves the visible history when it expires', async () => {
+    const guestId = 'guest_turn_' + '1'.repeat(32)
+    stream.mockImplementation(async (request, options) => {
+      options.onEvent(aiEvent('run.started', 0, { user_message_id: guestId }))
+      options.onEvent(
+        aiEvent('message.completed', 1, {
+          blocks: [{ type: 'text', text: request.message, format: 'markdown' }],
+        })
+      )
+    })
+    const { result } = renderHook(() => useAiChat())
+    await act(() =>
+      result.current.sendMessage(payload('/观象 易经 7 7 7 7 7 7'))
+    )
+    const [source, answer] = result.current.messages
+    expect(source.id).toBe(guestId)
+    await act(() => result.current.regenerate(answer.id))
+    await act(() =>
+      result.current.editMessage(guestId, '/观象 易经 8 8 8 8 8 8')
+    )
+    for (const [request] of stream.mock.calls.slice(1)) {
+      expect(request).toMatchObject({
+        conversation_id: 'guest-server',
+        parent_message_id: guestId,
+      })
+    }
+    const current = result.current.messages
+    expect(current).toHaveLength(2)
+    expect(current[0].renderKey).toBe(source.renderKey)
+    expect(current[1].blocks[0]).toMatchObject({
+      text: '/观象 易经 8 8 8 8 8 8',
+    })
+    stream.mockImplementationOnce(async (_request, options) => {
+      options.onEvent(
+        aiEvent('run.failed', 0, { code: 'AI_GUEST_TURN_UNAVAILABLE' })
+      )
+    })
+    await act(() => result.current.editMessage(guestId, 'expired edit'))
+    expect(result.current.messages).toEqual(current)
+    expect(result.current.runState).toMatchObject({
+      status: 'error',
+      code: 'AI_GUEST_TURN_UNAVAILABLE',
+    })
+    expect(updateAiMessage).not.toHaveBeenCalledWith(guestId, expect.anything())
+  })
+
+  it('edits and regenerates a just-saved user turn without loading history', async () => {
+    authState.user = { id: 7 }
+    stream.mockImplementation(async (_payload, options) => {
+      options.onEvent(
+        aiEvent('run.started', 0, { user_message_id: 'saved-user' })
+      )
+      options.onEvent(aiEvent('message.completed', 1, {}))
+    })
+    const { result } = renderHook(() => useAiChat())
+    await act(() => result.current.sendMessage(payload('original')))
+    const [user, assistant] = result.current.messages
+    expect(user.id).toBe('saved-user')
+    await act(() => result.current.regenerate(assistant.id))
+    await act(() =>
+      result.current.editMessage(result.current.messages[0].id, 'edited')
+    )
+    expect(updateAiMessage).not.toHaveBeenCalled()
+    for (const [request] of stream.mock.calls.slice(1)) {
+      expect(request).toMatchObject({
+        conversation_id: 'guest-server',
+        parent_message_id: 'saved-user',
+      })
+    }
+    expect(stream.mock.calls.map(([request]) => request.message)).toEqual([
+      'original',
+      'original',
+      'edited',
+    ])
+    expect(result.current.messages.map(({ id }) => id)).toEqual([
+      'saved-user',
+      'assistant-server',
+    ])
+  })
+
+  it('adopts the saved user turn on a failure before the provider starts', async () => {
+    authState.user = { id: 7 }
+    stream.mockImplementationOnce(async (_request, options) => {
+      options.onEvent(
+        aiEvent('run.failed', 0, { user_message_id: 'saved-user' })
+      )
+    })
+    const { result } = renderHook(() => useAiChat())
+    await act(() => result.current.sendMessage(payload('first')))
+    expect(result.current.activeConversationId).toBe('guest-server')
+    expect(result.current.messages[0].id).toBe('saved-user')
+    await act(() => result.current.regenerate(result.current.messages[1].id))
+    expect(stream.mock.calls[1]?.[0].parent_message_id).toBe('saved-user')
+  })
+
   it('adopts the persistent conversation id before the next authenticated turn', async () => {
     authState.user = { id: 7 }
     stream.mockImplementation(async (_payload, options) => {
@@ -504,6 +607,7 @@ describe('useAiChat', () => {
     const { result } = renderHook(() => useAiChat())
 
     await act(() => result.current.sendMessage(payload('first turn')))
+    expect(stream.mock.calls[0]?.[0].conversation_id).toBeUndefined()
     expect(result.current.activeConversationId).toBe('guest-server')
     expect(result.current.conversations[0]?.id).toBe('guest-server')
 
@@ -540,6 +644,94 @@ describe('useAiChat', () => {
     )
     expect(stream.mock.calls[0]?.[0].provider_profile_id).toBe('profile-7')
     expect(stream.mock.calls[0]?.[0].model_id).toBeNull()
+  })
+
+  it('uses each chosen model for edits and regeneration, preserving the failed request on retry', async () => {
+    authState.user = { id: 7 }
+    profiles.mockResolvedValue([
+      {
+        id: 'private',
+        name: '个人默认模型',
+        provider: 'deepseek',
+        base_url: 'https://example.test',
+        model: 'private-model',
+        is_default: true,
+        has_api_key: true,
+      },
+    ])
+    stream.mockImplementation(async (_request, { onEvent }) => {
+      onEvent(
+        aiEvent('run.started', 0, {
+          user_message_id: 'saved-user',
+          model: 'server-model',
+        })
+      )
+      onEvent(aiEvent('message.completed', 1, {}))
+    })
+    const { result } = renderHook(() => useAiChat())
+    await act(async () => undefined)
+    await act(() =>
+      result.current.sendMessage({
+        ...payload('first'),
+        modelId: 'model:public',
+      })
+    )
+    expect(result.current.messages[1].model).toBe('server-model')
+    await act(() => result.current.regenerate('assistant-server'))
+    await act(() =>
+      result.current.editMessage('saved-user', 'edited', 'model:public')
+    )
+    await act(() =>
+      result.current.regenerate('assistant-server', 'profile:private')
+    )
+    await act(() =>
+      result.current.editMessage(
+        'saved-user',
+        'edited again',
+        'profile:private'
+      )
+    )
+    stream.mockImplementationOnce(async (_request, { onEvent }) => {
+      onEvent(
+        aiEvent('run.failed', 0, {
+          code: 'AI_PROVIDER_UNAVAILABLE',
+          retryable: true,
+        })
+      )
+    })
+    await act(() =>
+      result.current.regenerate('assistant-server', 'model:public')
+    )
+    expect(result.current.runState).toMatchObject({
+      status: 'error',
+      retryable: true,
+    })
+    await act(async () => result.current.retryLast())
+    expect(
+      stream.mock.calls.map(([request]) => [
+        request.model_id,
+        request.provider_profile_id,
+      ])
+    ).toEqual([
+      ['public', null],
+      ['public', null],
+      ['public', null],
+      [null, 'private'],
+      [null, 'private'],
+      ['public', null],
+      ['public', null],
+    ])
+    expect(stream.mock.calls[6][0]).toEqual(stream.mock.calls[5][0])
+    expect(result.current.runState.status).toBe('idle')
+    const messages = result.current.messages
+    await act(() => result.current.editMessage('saved-user', 'blocked', ''))
+    await act(() => result.current.regenerate('assistant-server', ''))
+    expect(result.current.messages).toBe(messages)
+    expect(stream).toHaveBeenCalledTimes(7)
+    expect(result.current.runState).toMatchObject({
+      status: 'error',
+      message: expect.stringContaining('请选择可用模型'),
+    })
   })
 
   it('loads authenticated capabilities and sends the selected persona and skills', async () => {
@@ -705,6 +897,59 @@ describe('useAiChat', () => {
     }
   )
 
+  it('shows a neutral sidebar title for the first 观象 message', async () => {
+    stream.mockResolvedValue(undefined)
+    const { result } = renderHook(() => useAiChat())
+    const message = '/观象八字 2005-12-23'
+    await act(() =>
+      result.current.sendMessage({ ...payload(message), modelId: '' })
+    )
+    expect(stream.mock.calls[0][0].message).toBe(message)
+    expect(result.current.conversations[0].title).toBe('观象研习')
+  })
+
+  it.each(['checking', 'unavailable'] as const)(
+    'protects new commands, edits and retries when the engine is %s',
+    async (status) => {
+      authState.user = { id: 7 }
+      stream.mockImplementationOnce(async (_, { onEvent }) => {
+        onEvent(aiEvent('run.started', 0, { user_message_id: 'saved-user' }))
+        onEvent(
+          aiEvent('message.completed', 1, {
+            blocks: [{ type: 'text', text: '旧结果', format: 'markdown' }],
+          })
+        )
+      })
+      const { result, rerender } = renderHook(() => useAiChat())
+      const command = '/观象 黄历 2000-01-01'
+      await act(() => result.current.sendMessage(payload(command)))
+      const history = result.current.messages
+      expect(history).toHaveLength(2)
+      vi.mocked(useMetaphysicsAvailability).mockReturnValue(status)
+      rerender()
+      await expect(
+        result.current.sendMessage(payload(command))
+      ).rejects.toThrow(/观象引擎/)
+      await expect(
+        result.current.sendMessage({
+          ...payload('黄历 2000-01-01'),
+          commandId: 'metaphysics',
+        })
+      ).rejects.toThrow(/观象引擎/)
+      const edits = vi.mocked(updateAiMessage).mock.calls.length
+      await act(() => result.current.editMessage('saved-user', command))
+      await act(() => result.current.regenerate(history[1].id))
+      act(() => result.current.retryLast())
+      expect(updateAiMessage).toHaveBeenCalledTimes(edits)
+      expect(stream).toHaveBeenCalledTimes(1)
+      expect(result.current.messages).toEqual(history)
+      expect(result.current.runState).toMatchObject({
+        status: 'error',
+        message: expect.stringContaining('观象引擎'),
+      })
+    }
+  )
+
   it('keeps saved history intact if editing fails', async () => {
     authState.user = { id: 7 }
     vi.mocked(fetchAiConversation).mockResolvedValueOnce({
@@ -742,7 +987,7 @@ describe('useAiChat', () => {
         },
       ],
     })
-    vi.mocked(updateAiMessage).mockRejectedValueOnce(new Error('保存失败'))
+    stream.mockRejectedValueOnce(new Error('保存失败'))
     const { result } = renderHook(() => useAiChat())
     await act(async () => result.current.selectConversation('saved-chat'))
     const original = result.current.messages
@@ -760,10 +1005,164 @@ describe('useAiChat', () => {
       status: 'error',
       message: '保存失败',
     })
-    expect(stream).not.toHaveBeenCalled()
+    expect(stream).toHaveBeenCalledTimes(1)
+    expect(updateAiMessage).not.toHaveBeenCalled()
   })
 
-  it('rejects unsupported files and commands before starting a stream', async () => {
+  it('restores a rejected file submission before it enters saved history', async () => {
+    authState.user = { id: 7 }
+    providers.mockResolvedValue([
+      {
+        id: 'deepseek',
+        name: 'Demo',
+        is_default: true,
+        supports_images: false,
+      },
+    ])
+    stream.mockRejectedValueOnce(
+      Object.assign(new Error('附件无效'), { status: 422 })
+    )
+    const { result } = renderHook(() => useAiChat())
+    await act(async () => {})
+    const before = result.current.conversations
+    await act(async () => {
+      await expect(
+        result.current.sendMessage({
+          ...payload('read'),
+          files: [new File(['hello'], 'a.md')],
+        })
+      ).rejects.toThrow('附件无效')
+    })
+    expect(stream.mock.calls[0][0].attachments).toEqual([
+      { filename: 'a.md', data_base64: 'aGVsbG8=' },
+    ])
+    expect(result.current.messages).toEqual([])
+    expect(result.current.conversations).toEqual(before)
+    expect(result.current.runState.status).toBe('idle')
+  })
+
+  it('does not upload files stopped while reading them', async () => {
+    authState.user = { id: 7 }
+    providers.mockResolvedValue([
+      {
+        id: 'deepseek',
+        name: 'Demo',
+        is_default: true,
+        supports_images: false,
+      },
+    ])
+    const { result } = renderHook(() => useAiChat())
+    await act(async () => {})
+    await act(async () => {
+      const reading = result.current.sendMessage({
+        ...payload('read'),
+        files: [new File(['hello'], 'a.md')],
+      })
+      result.current.stop()
+      await expect(reading).rejects.toThrow('附件尚未发送')
+    })
+    expect(stream).not.toHaveBeenCalled()
+    expect(result.current.messages).toEqual([])
+  })
+
+  it.each(['http', 'event'])(
+    'can recover files after stopping before acknowledgement and retry rejection (%s)',
+    async (rejection) => {
+      authState.user = { id: 7 }
+      providers.mockResolvedValue([
+        {
+          id: 'deepseek',
+          name: 'Demo',
+          is_default: true,
+          supports_images: true,
+        },
+      ])
+      const { result } = renderHook(() => useAiChat())
+      await act(async () => {})
+      const draft = { ...payload('看图'), files: [new File(['img'], 'a.png')] }
+      stream.mockImplementationOnce(async () => {
+        result.current.stop()
+      })
+      await act(() => result.current.sendMessage(draft))
+      expect(result.current.runState).toMatchObject({
+        status: 'error',
+        retryable: true,
+        retryDraft: draft,
+      })
+      stream.mockImplementationOnce(async (_, options) => {
+        if (rejection === 'http')
+          throw Object.assign(new Error('图片已关闭'), { status: 422 })
+        options.onEvent(
+          aiEvent('run.failed', 0, {
+            code: 'AI_ATTACHMENT_INVALID',
+            message: '图片已关闭',
+            retryable: false,
+          })
+        )
+      })
+      await act(async () => {
+        await expect(result.current.retryLast()).rejects.toThrow('图片已关闭')
+      })
+      expect(stream.mock.calls[1][0]).toEqual(stream.mock.calls[0][0])
+      expect(result.current.messages).toEqual([])
+      expect(result.current.runState.status).toBe('idle')
+      expect(result.current.conversations[0].title).toBe('新对话')
+    }
+  )
+
+  it('reuses the original upload and turn id on retry and only the parent id on edit', async () => {
+    authState.user = { id: 7 }
+    providers.mockResolvedValue([
+      {
+        id: 'deepseek',
+        name: 'Demo',
+        is_default: true,
+        supports_images: false,
+      },
+    ])
+    const { result } = renderHook(() => useAiChat())
+    await act(async () => {})
+    const requests: unknown[] = []
+    stream.mockImplementation(async (request, options) => {
+      requests.push(structuredClone(request))
+      if (requests.length === 1) throw new Error('network')
+      options.onEvent(
+        aiEvent('run.started', 0, {
+          user_message_id: 'saved-user',
+          history_revision: 1,
+        })
+      )
+      options.onEvent(
+        aiEvent('message.completed', 1, {
+          blocks: [{ type: 'text', text: 'ok' }],
+          history_revision: 2,
+        })
+      )
+    })
+    await act(() =>
+      result.current.sendMessage({
+        ...payload('read'),
+        files: [new File(['hello'], 'a.md')],
+      })
+    )
+    expect(result.current.messages[0].filesPending).toBe(true)
+    await act(async () => {
+      await result.current.retryLast()
+    })
+    expect(requests[1]).toEqual(requests[0])
+    expect(result.current.messages[0].filesPending).toBe(false)
+    expect(result.current.messages[0].attachments?.[0].size).toBe(5)
+    await act(() =>
+      result.current.editMessage('saved-user', 'edit', 'model:deepseek')
+    )
+    expect(requests[2]).toMatchObject({
+      parent_message_id: 'saved-user',
+      message: 'edit',
+    })
+    expect(requests[2]).not.toHaveProperty('attachments')
+  })
+
+  it('rejects guest files and unknown commands before starting a stream', async () => {
     const { result } = renderHook(() => useAiChat())
     const attachment = new File(['content'], 'notes.md')
 
@@ -774,7 +1173,7 @@ describe('useAiChat', () => {
           files: [attachment],
           modelId: 'model:deepseek',
         })
-      ).rejects.toThrow('当前服务暂不支持附件')
+      ).rejects.toThrow('附件仅用于登录后的普通对话')
       await expect(
         result.current.sendMessage({
           markdown: 'run command',

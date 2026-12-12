@@ -393,10 +393,37 @@
 @media (max-width: 760px) {
   .manage-mobile-menu {
     position: fixed;
-    z-index: 20;
-    top: 0.75rem;
-    left: 0.75rem;
     display: inline-flex;
+  }
+
+  .manage-mobile-menu,
+  .manage-sidebar-restore {
+    z-index: 9;
+    top: 6px;
+    left: 6px;
+    width: 44px;
+    height: 44px;
+  }
+
+  .manage-breadcrumbs {
+    position: fixed;
+    z-index: 8;
+    inset: 0 0 auto;
+    height: 56px;
+    margin: 0;
+    padding: 0 1rem 0 56px;
+    background: var(--bg-page);
+    border-bottom: 1px solid var(--border-default);
+  }
+
+  .manage-breadcrumbs span:last-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .manage-main__inner :focus-visible {
+    scroll-margin-top: 64px;
   }
 
   .manage-mobile-backdrop {
@@ -406,8 +433,9 @@
     display: block;
   }
 
-  .manage-main__inner {
-    padding: 4.25rem 0.75rem 2rem;
+  .manage-main__inner,
+  [data-sidebar-hidden] .manage-main__inner {
+    padding: 72px 0.75rem 2rem;
   }
 
   [data-sidebar-collapsed] .manage-nav-item {

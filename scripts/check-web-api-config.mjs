@@ -25,19 +25,34 @@ const httpSource = read(httpFile)
 const aiSource = read(aiFile)
 const viteSource = read(viteFile)
 
-assertIncludes(configFile, configSource, "import.meta.env.DEV ? '/api'")
-assertIncludes(configFile, configSource, "'https://api.sunworld.site'")
+assertIncludes(
+  configFile,
+  configSource.replace(/\s+/g, ' '),
+  "import.meta.env.DEV ? '/api' : 'https://api.sunworld.site'"
+)
 assertIncludes(configFile, configSource, 'export const API_BASE_URL')
 
-assertIncludes(httpFile, httpSource, "import { API_BASE_URL } from '@/shared/config'")
+assertIncludes(
+  httpFile,
+  httpSource,
+  "import { API_BASE_URL } from '@/shared/config'"
+)
 assertIncludes(httpFile, httpSource, 'const baseURL = API_BASE_URL')
 
-assertIncludes(aiFile, aiSource, "import { API_BASE_URL } from '@/shared/config'")
+assertIncludes(
+  aiFile,
+  aiSource,
+  "import { API_BASE_URL } from '@/shared/config'"
+)
 assertIncludes(aiFile, aiSource, 'import.meta.env.VITE_AI_URL || API_BASE_URL')
 
 assertIncludes(viteFile, viteSource, 'VITE_DEV_API_TARGET')
-assertIncludes(viteFile, viteSource, "proxy: {")
+assertIncludes(viteFile, viteSource, 'proxy: {')
 assertIncludes(viteFile, viteSource, "'/api':")
-assertIncludes(viteFile, viteSource, "rewrite: (path) => path.replace(/^\\/api/, '')")
+assertIncludes(
+  viteFile,
+  viteSource,
+  "rewrite: (path) => path.replace(/^\\/api/, '')"
+)
 
 console.log('Frontend API config check passed.')

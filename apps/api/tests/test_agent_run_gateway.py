@@ -212,11 +212,13 @@ class AgentRunGatewayTests(unittest.TestCase):
         with self.assertRaises(LedgerError):
             self.tool()
         self.flag = True
+        from src.core.auth import AuthorizationUnavailable
         def unavailable(*_):
-            raise RuntimeError('secret database diagnostic')
+            raise AuthorizationUnavailable('secret database diagnostic')
         self.gateway.authorize = unavailable
         with self.assertRaises(LedgerError) as error:
             self.tool()
+        self.assertEqual(error.exception.code, 'AGENT_RUNTIME_UNAVAILABLE')
         self.assertNotIn('secret', str(error.exception))
         self.assertEqual(self.reads, 0)
 

@@ -51,11 +51,15 @@ export interface AiComposerProps {
   onModelChange(modelId: string): void
   modelControl?: ReactNode
   commands?: AiComposerCommand[]
+  canSubmitWithoutModel?(markdown: string, commandId?: string): boolean
   onSubmit(payload: AiComposerSubmitPayload): void | Promise<void>
   onCancel?(): void
   loading?: boolean
   disabled?: boolean
   placeholder?: string
+  attachmentMode?(modelId: string): 'text' | 'image' | 'none'
+  files?: File[]
+  onFilesChange?(files: File[]): void
   accept?: string
   maxFiles?: number
   maxFileSize?: number

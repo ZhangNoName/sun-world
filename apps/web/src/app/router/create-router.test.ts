@@ -26,7 +26,7 @@ describe('mergeRoutes', () => {
     expect(privacyRoute?.Component).toBeDefined()
     expect(privacyRoute?.meta).toMatchObject({
       title: '隐私政策 - Sun World',
-      canonical: 'https://sunworld.site/privacy',
+      canonical: 'https://blog.sunworld.site/privacy',
     })
     expect(privacyRoute?.meta?.noIndex).not.toBe(true)
   })

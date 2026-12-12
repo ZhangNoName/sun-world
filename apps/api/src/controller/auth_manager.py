@@ -577,6 +577,13 @@ class AuthManager:
             return None
         return int(user_id), session_family_id
 
+    def invalidate_account_sessions(self, user_id: int) -> None:
+        result = self.db.revoke_account_sessions(
+            user_id=str(user_id), session_ttl=self.refresh_token_expire_days * 24 * 60 * 60,
+        )
+        if result != 1:
+            raise RuntimeError("Account sessions could not be invalidated")
+
     def logout(self, token: str, all_devices: bool = False) -> bool:
         """退出登录：单设备 or 所有设备"""
         if (

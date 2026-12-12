@@ -83,6 +83,14 @@
   height: 42px;
 }
 
+.header-clock {
+  flex: none;
+  inline-size: 8ch;
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+  white-space: nowrap;
+}
+
 .z-header a,
 .mob-footer a,
 .mob-drawer a {

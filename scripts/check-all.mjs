@@ -55,6 +55,11 @@ const checks = [
     args: ['build:icons'],
   },
   {
+    label: 'Editor package test',
+    command: 'pnpm',
+    args: ['test:editor'],
+  },
+  {
     label: 'UI package test',
     command: 'pnpm',
     args: ['test:ui'],

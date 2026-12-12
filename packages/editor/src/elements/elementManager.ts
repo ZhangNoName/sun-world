@@ -1,4 +1,6 @@
 import { EditorDocument } from '../document/editorDocument'
+import { parseEditorSnapshot } from '../document/snapshot'
+import { layerMoves, type LayerDirection } from '../history/layerOrder'
 import { CompositeCommand, type HistoryState } from '../history/command'
 import { CommandManager } from '../history/commandManager'
 import {
@@ -21,10 +23,18 @@ import type { DocumentRepository } from '../persistence/documentRepository'
 
 export class ElementManager {
   private readonly eleName = new EleName()
-  private readonly document = new EditorDocument()
+  private document = new EditorDocument()
   private readonly history = new CommandManager()
   private readonly selection = new SelectionModel({
-    getSelectableNode: (id) => this.document.getById(id),
+    getSelectableNode: (id) => {
+      const node = this.document.getById(id)
+      let parent = node?.parent
+      while (parent && parent.id !== this.ROOT_ID) {
+        if (parent.locked || !parent.visible) return
+        parent = parent.parent
+      }
+      return node
+    },
     getDescendantIds: (id) => this.document.getDescendantIds(id),
   })
   private marqueeRect: IBox | null = null
@@ -78,6 +88,17 @@ export class ElementManager {
     return this.document.getById(id)
   }
 
+  canMoveSelection(direction: LayerDirection): boolean {
+    return !layerMoves(this.document, this.selectedIds, direction).next().done
+  }
+
+  moveSelection(direction: LayerDirection): boolean {
+    const moves = [...layerMoves(this.document, this.selectedIds, direction)]
+    const changed = this.history.execute(new CompositeCommand(moves))
+    if (changed) this.emitHierarchyChanged()
+    return changed
+  }
+
   moveNode(id: string, newParentId?: string | null, index?: number): void {
     const changed = this.history.execute(
       new ReparentElementCommand(
@@ -118,7 +139,16 @@ export class ElementManager {
     const changed = this.history.execute(
       new UpdateElementCommand(this.document, id, patch)
     )
-    if (changed) this.emitElementsChanged()
+    if (!changed) return false
+    if (
+      patch.name !== undefined ||
+      patch.visible !== undefined ||
+      patch.locked !== undefined
+    ) {
+      this.emitHierarchyChanged()
+    } else {
+      this.emitElementsChanged()
+    }
     return changed
   }
 
@@ -129,8 +159,6 @@ export class ElementManager {
       new DeleteElementsCommand(this.document, ids)
     )
     if (!changed) return false
-    ids.forEach((id) => this.selection.removeSubtree(id))
-    this.emitSelectionChanged()
     this.emitHierarchyChanged()
     return true
   }
@@ -194,6 +222,33 @@ export class ElementManager {
     documentId: string
   ): Promise<void> {
     await repository.save(documentId, this.document.exportSnapshot())
+  }
+
+  exportSnapshot() {
+    return this.document.exportSnapshot()
+  }
+
+  importSnapshot(input: unknown, onActivate?: () => void): boolean {
+    const snapshot = parseEditorSnapshot(input)
+    const next = new EditorDocument()
+    if (!snapshot || !next.importSnapshot(snapshot).ok) return false
+    const previous = this.document
+    // Earlier history commands keep references to the original document.
+    const activate = (document: EditorDocument) => {
+      this.document = document
+      this.clearMarqueeRect()
+      this.clearSelectedElement()
+      onActivate?.()
+    }
+    const changed = this.history.execute({
+      execute: () => {
+        activate(next)
+        return true
+      },
+      undo: () => activate(previous),
+    })
+    if (changed) this.emitHierarchyChanged()
+    return changed
   }
 
   async loadDocument(
@@ -396,6 +451,11 @@ export class ElementManager {
   }
 
   private emitHierarchyChanged(): void {
+    // Undo, redo and deletion can invalidate a subset of the current selection.
+    const selected = this.selection.selectedIds
+    this.selection.replace(selected)
+    if (this.selection.selectedIds.length !== selected.length)
+      this.emitSelectionChanged()
     const tree = this.tree
     this.hierarchyChangedListeners.forEach((callback) => callback(tree))
     this.emitElementsChanged()

@@ -32,14 +32,6 @@
   overflow-wrap: anywhere;
   color: var(--text-secondary);
 }
-.video-aside button {
-  border: 0;
-  border-radius: var(--radius-md);
-  padding: 0.65rem 1rem;
-  color: var(--btn-text-color);
-  background: var(--color-brand);
-  cursor: pointer;
-}
 @media (max-width: 800px) {
   .video-page {
     grid-template-columns: 1fr;

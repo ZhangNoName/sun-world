@@ -22,16 +22,13 @@ class BlogPublicQueryService:
 
     def list_page(
         self, principal: Principal, page: int, page_size: int, keyword=None,
-        sort_by=None, sort_order=None, *, target=TargetContext(),
+        sort_by=None, sort_order=None, *, category_id=None, tag_id=None, target=TargetContext(),
     ):
         self._authorize(principal, target)
-        result = self.repository.get_blog_by_page(
+        return self.repository.get_blog_by_page(
             page, page_size, keyword=keyword, sort_by=sort_by, sort_order=sort_order,
+            category_id=category_id, tag_id=tag_id,
         )
-        visible = self.repository.content_ids([article.id for article in result["list"]])
-        # Preserve metadata total and page offsets for legacy clients. Missing
-        # bodies produce a sparse page, never an unbounded scan to fill it.
-        return {**result, "list": [article for article in result["list"] if article.id in visible]}
 
     def search(self, principal: Principal, query, *, target=TargetContext()):
         return self.list_page(principal, 1, query.limit, query.query, target=target)["list"]

@@ -6,6 +6,10 @@ const root = resolve(import.meta.dirname, '..')
 const read = (path) => readFileSync(resolve(root, path), 'utf8')
 const page = read('apps/web/src/modules/ai/pages/AigcPage.tsx')
 const hook = read('apps/web/src/modules/ai/composables/useAiChat.ts')
+const conversations = read(
+  'apps/web/src/modules/ai/composables/useAiConversations.ts'
+)
+const messages = read('apps/web/src/modules/ai/composables/chatMessages.ts')
 const api = read('apps/web/src/modules/ai/api.ts')
 const sse = read('apps/web/src/modules/ai/sse.ts')
 const workspace = read('packages/ai-ui/src/AiWorkspace.tsx')
@@ -69,13 +73,24 @@ if (!renderer.includes('renderers[block.name]'))
 for (const snippet of [
   'streamAiRun',
   'AbortController',
-  'controller.current?.abort()',
+  'lifecycle.controller?.abort()',
+  'useAiConversations(userId)',
+  'applyAssistantEvent(message, event)',
   'providerProfiles',
   'updateAiFeedback',
-  'updateAiMessage',
+  'parentMessageId: messageId',
 ])
   if (!hook.includes(snippet))
     throw new Error(`AI state controller missing: ${snippet}`)
+
+for (const snippet of [
+  'fetchAiConversation(conversationId, signal)',
+  'lifecycle.controller?.abort()',
+])
+  if (!conversations.includes(snippet))
+    throw new Error(`AI conversation controller missing: ${snippet}`)
+if (!messages.includes('export function applyAssistantEvent('))
+  throw new Error('AI assistant message event handler is missing.')
 
 if (!api.includes('readAiSseStream') || !sse.includes('parseAiSseChunks'))
   throw new Error('AI streaming parser boundary is missing.')

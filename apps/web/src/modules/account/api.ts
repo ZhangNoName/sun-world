@@ -122,12 +122,16 @@ export function getCurrentUser(config?: AxiosRequestConfig): Promise<UserInfo> {
 
 export function requestResetPassword(
   data: ResetPasswordRequestParams
-): Promise<null> {
-  return apiPost(API_ROUTES.auth.resetPasswordRequest, data)
+): Promise<VerificationChallenge> {
+  return apiPost(API_ROUTES.auth.resetPasswordRequest, data, {
+    config: { suppressErrorToast: true },
+  })
 }
 
 export function resetPassword(data: ResetPasswordParams): Promise<null> {
-  return apiPost(API_ROUTES.auth.resetPassword, data)
+  return apiPost(API_ROUTES.auth.resetPassword, data, {
+    config: { suppressErrorToast: true },
+  })
 }
 
 export function getAuthMethods(): Promise<AuthMethod[]> {

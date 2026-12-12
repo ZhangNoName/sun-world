@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process'
 import { stat } from 'node:fs/promises'
 import { isAbsolute } from 'node:path'
+import { validateProcessStdin } from './command-utils.mjs'
 
 const DEFAULT_TIMEOUT_MS = 30_000
 const MAX_TIMEOUT_MS = 200_000
@@ -15,6 +16,7 @@ export async function runTrustedProcess(
     timeoutMs = DEFAULT_TIMEOUT_MS,
     outputLimit = DEFAULT_OUTPUT_LIMIT,
     environmentVariables = [],
+    stdin,
   } = {}
 ) {
   if (
@@ -32,6 +34,7 @@ export async function runTrustedProcess(
   ) {
     throw new Error('Integration executable arguments are invalid.')
   }
+  validateProcessStdin(stdin)
   const metadata = await stat(executable).catch(() => null)
   if (!metadata?.isFile())
     throw new Error('Integration executable does not exist.')
@@ -69,7 +72,7 @@ export async function runTrustedProcess(
     const child = spawn(executable, argumentsList, {
       shell: false,
       detached: process.platform !== 'win32',
-      stdio: ['ignore', 'pipe', 'pipe'],
+      stdio: [stdin === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
       env: allowedEnvironment(environmentVariables),
       windowsHide: true,
     })
@@ -117,6 +120,15 @@ export async function runTrustedProcess(
       terminateProcess(child)
       finish(() => reject(new Error('Integration process timed out.')))
     }, timeoutMs)
+    if (child.stdin) {
+      child.stdin.on('error', () => {
+        terminateProcess(child)
+        finish(() =>
+          reject(new Error('Integration process could not read its input.'))
+        )
+      })
+      child.stdin.end(stdin, 'utf8')
+    }
   })
 
   if (result.code !== 0) {

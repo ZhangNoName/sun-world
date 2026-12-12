@@ -88,9 +88,8 @@ export function BlogQaPage() {
         <ThemeSwitch />
       </header>
       <section aria-labelledby="blog-qa-title" className="blog-qa-main">
-        <p className="blog-qa-kicker">SUN WORLD · BLOG</p>
         <h1 id="blog-qa-title">问问博客</h1>
-        <p>从文章中寻找答案，每条参考都可以打开原文核对。</p>
+        <p>根据本站公开文章回答，参考链接可查看原文。</p>
         {fixtures && qa.capabilities && (
           <div className="blog-qa-notice" role="note">
             <strong>本地验证环境</strong>
@@ -98,12 +97,8 @@ export function BlogQaPage() {
             <span>模型：{qa.capabilities.model}</span>
           </div>
         )}
-        {realSession && qa.capabilities && (
-          <div className="blog-qa-notice" role="note">
-            <strong>本站公开博客</strong>
-            <span>使用当前站点账号，答案附文章原文链接。</span>
-            <span>模型：{qa.capabilities.model}</span>
-          </div>
+        {realSession && qa.capabilities?.enabled && qa.capabilities.model && (
+          <p>模型：{qa.capabilities.model}</p>
         )}
         {qa.error && <p role="alert">{qa.error}</p>}
         {qa.historyDeletionStatus === 'deleted' && (
@@ -148,7 +143,6 @@ export function BlogQaPage() {
             disabled={running || isDeletingHistory}
           />
           <div className="blog-qa-actions">
-            <span>只读公开文章，不修改或发布内容</span>
             {running ? (
               <Button
                 type="button"

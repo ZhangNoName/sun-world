@@ -4,3 +4,8 @@ class AiDomainError(Exception):
         self.code = code
         self.message = message
         self.status_code = status_code
+
+
+def require_history_revision(actual: int, expected: int | None) -> None:
+    if expected is not None and actual != expected:
+        raise AiDomainError("AI_CONVERSATION_CHANGED", "Conversation history has changed. Reload it before retrying.", status_code=409)

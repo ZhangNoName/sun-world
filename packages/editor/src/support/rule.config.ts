@@ -29,7 +29,13 @@ export const getStepByZoom = (zoom: number) => {
   for (let i = 0, len = steps.length; i < len; i++) {
     if (steps[i] >= step) return steps[i]
   }
-  return steps[0]
+  // Keep the ticks separated even when fitting very distant layers.
+  const magnitude = 10 ** Math.floor(Math.log10(step))
+  return step <= 2.5 * magnitude
+    ? 2.5 * magnitude
+    : step <= 5 * magnitude
+      ? 5 * magnitude
+      : 10 * magnitude
 }
 /**
  * 标尺配置选项
@@ -70,7 +76,7 @@ export const DEFAULT_CONFIG: Required<RuleConfig> = {
   size: 20,
   interColor: '#f5f5f5',
   backgroundColor: '#ffffff',
-  textColor: '#cecece',
+  textColor: '#687386',
   lineColor: '#b2b2b2',
   borderColor: '#e6e6e6',
   fontSize: 10,

@@ -212,14 +212,12 @@ class MySqlDictionaryRepository:
 
     async def update_type(self, type_id: int, value: DictionaryTypeInput) -> DictionaryType:
         try:
-            affected = self.db.execute(
+            self.db.execute(
                 "UPDATE dictionary_types SET code = %s, name = %s, description = %s, is_enabled = %s WHERE id = %s",
                 (value.code, value.name, value.description, value.is_enabled, type_id),
             )
         except pymysql.IntegrityError as error:
             raise DictionaryDomainError("DICTIONARY_TYPE_ALREADY_EXISTS", "Dictionary type already exists.", 409) from error
-        if not affected:
-            raise DictionaryDomainError("DICTIONARY_TYPE_NOT_FOUND", "Dictionary type not found.", 404)
         row = self.db.fetch_one(
             "SELECT id, code, name, description, is_enabled, created_at, updated_at FROM dictionary_types WHERE id = %s",
             (type_id,),
@@ -229,11 +227,14 @@ class MySqlDictionaryRepository:
         return DictionaryType(**row)
 
     async def delete_type(self, type_id: int) -> None:
-        if not self.db.fetch_one("SELECT id FROM dictionary_types WHERE id = %s", (type_id,)):
+        try:
+            affected = self.db.execute("DELETE FROM dictionary_types WHERE id = %s", (type_id,))
+        except pymysql.IntegrityError as error:
+            if error.args[0] == 1451:
+                raise DictionaryDomainError("DICTIONARY_TYPE_NOT_EMPTY", "Remove dictionary items first.", 409) from error
+            raise
+        if not affected:
             raise DictionaryDomainError("DICTIONARY_TYPE_NOT_FOUND", "Dictionary type not found.", 404)
-        if self.db.fetch_one("SELECT id FROM dictionary_items WHERE dictionary_type_id = %s LIMIT 1", (type_id,)):
-            raise DictionaryDomainError("DICTIONARY_TYPE_NOT_EMPTY", "Remove dictionary items first.", 409)
-        self.db.execute("DELETE FROM dictionary_types WHERE id = %s", (type_id,))
 
     async def list_items(self, type_id: int, page: int, page_size: int, keyword: str | None) -> DictionaryPage[DictionaryItem]:
         self._require_type(type_id)
@@ -253,7 +254,6 @@ class MySqlDictionaryRepository:
         )
 
     async def create_item(self, type_id: int, value: DictionaryItemInput) -> DictionaryItem:
-        self._require_type(type_id)
         try:
             item_id = self.db.execute(
                 "INSERT INTO dictionary_items (dictionary_type_id, value, label, color, sort_order, is_enabled, extension_json) "
@@ -261,7 +261,11 @@ class MySqlDictionaryRepository:
                 (type_id, value.value, value.label, value.color, value.sort_order, value.is_enabled, _json(value.extension_json)),
             )
         except pymysql.IntegrityError as error:
-            raise DictionaryDomainError("DICTIONARY_ITEM_ALREADY_EXISTS", "Dictionary item already exists.", 409) from error
+            if error.args[0] == 1452:
+                raise DictionaryDomainError("DICTIONARY_TYPE_NOT_FOUND", "Dictionary type not found.", 404) from error
+            if error.args[0] == 1062:
+                raise DictionaryDomainError("DICTIONARY_ITEM_ALREADY_EXISTS", "Dictionary item already exists.", 409) from error
+            raise
         row = self.db.fetch_one(
             "SELECT id, dictionary_type_id, value, label, color, sort_order, is_enabled, extension_json, created_at, updated_at "
             "FROM dictionary_items WHERE id = %s",
@@ -274,19 +278,17 @@ class MySqlDictionaryRepository:
     async def update_item(self, type_id: int, item_id: int, value: DictionaryItemInput) -> DictionaryItem:
         self._require_type(type_id)
         try:
-            affected = self.db.execute(
+            self.db.execute(
                 "UPDATE dictionary_items SET value = %s, label = %s, color = %s, sort_order = %s, is_enabled = %s, extension_json = %s "
                 "WHERE id = %s AND dictionary_type_id = %s",
                 (value.value, value.label, value.color, value.sort_order, value.is_enabled, _json(value.extension_json), item_id, type_id),
             )
         except pymysql.IntegrityError as error:
             raise DictionaryDomainError("DICTIONARY_ITEM_ALREADY_EXISTS", "Dictionary item already exists.", 409) from error
-        if not affected:
-            raise DictionaryDomainError("DICTIONARY_ITEM_NOT_FOUND", "Dictionary item not found.", 404)
         row = self.db.fetch_one(
             "SELECT id, dictionary_type_id, value, label, color, sort_order, is_enabled, extension_json, created_at, updated_at "
-            "FROM dictionary_items WHERE id = %s",
-            (item_id,),
+            "FROM dictionary_items WHERE id = %s AND dictionary_type_id = %s",
+            (item_id, type_id),
         )
         if not row:
             raise DictionaryDomainError("DICTIONARY_ITEM_NOT_FOUND", "Dictionary item not found.", 404)

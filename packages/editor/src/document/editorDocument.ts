@@ -165,8 +165,11 @@ export class EditorDocument {
       }
       const element = this.createElement(node)
       if (!element) return { ok: false, error: 'invalid-type' }
-      const added = next.add(element, expectedParentId)
-      if (!added.ok) return added
+      if (next.store.has(node.id)) return { ok: false, error: 'duplicate-id' }
+      const parent = next.store.get(expectedParentId)!
+      element.setLocalParent(parent)
+      parent.children.push(element)
+      next.store.set(element.id, element)
       for (const child of node.children ?? []) {
         const result = append(child, node.id)
         if (!result.ok) return result
@@ -246,9 +249,10 @@ export class EditorDocument {
       locked: node.locked,
       parentId: node.parentId,
       fill: node.fill,
+      opacity: node.opacity,
     }
     if (node.type === ElementType.Group) return new GroupElement(attrs)
-    if (node.type === ElementType.Rect) return new RectElement(attrs)
+    if (node.type === ElementType.Rect) return new RectElement(attrs, false)
     return null
   }
 }

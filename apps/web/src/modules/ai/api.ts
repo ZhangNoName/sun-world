@@ -2,11 +2,13 @@ import {
   API_ROUTES,
   type AiStreamEvent,
   type ApiRequestBody,
+  type ApiQueryParams,
   type ApiSuccessData,
   type components,
 } from '@sun-world/contracts'
 import { apiDelete, apiGet, apiPatch, apiPost, apiPut } from '@/shared/api'
 import { API_BASE_URL } from '@/shared/config'
+import { downloadUrl } from '@/util/function'
 
 import { readAiSseStream } from './sse'
 
@@ -55,6 +57,12 @@ export type AiMcpToolCallResult = components['schemas']['AiMcpToolCallResult']
 
 export function fetchAiProviders() {
   return apiGet(API_ROUTES.ai.providers, { config: workspaceRequest })
+}
+
+export function fetchMetaphysicsAvailability(signal: AbortSignal) {
+  return apiGet(API_ROUTES.ai.metaphysicsAvailability, {
+    config: { ...workspaceRequest, signal },
+  })
 }
 
 export function fetchAiProviderProfiles() {
@@ -167,13 +175,42 @@ export function saveAiProviderProfile(payload: AiProviderProfilePayload) {
   })
 }
 
-export function fetchAiConversations() {
-  return apiGet(API_ROUTES.ai.conversations, { config: workspaceRequest })
+export function fetchAiConversations(
+  query?: ApiQueryParams<typeof API_ROUTES.ai.conversations, 'get'>,
+  signal?: AbortSignal
+) {
+  return apiGet(API_ROUTES.ai.conversations, {
+    query,
+    config: { ...workspaceRequest, signal },
+  })
 }
 
-export function fetchAiConversation(conversationId: string) {
+export function fetchAiConversation(
+  conversationId: string,
+  signal?: AbortSignal,
+  page?: { before?: number; revision: number; limit?: number }
+) {
   return apiGet(API_ROUTES.ai.conversation, {
     path: { conversation_id: conversationId },
+    query: { limit: 40, ...page },
+    config: { ...workspaceRequest, signal },
+  })
+}
+
+export function updateAiConversation(
+  conversationId: string,
+  body: ApiRequestBody<typeof API_ROUTES.ai.conversation, 'patch'>
+) {
+  return apiPatch(API_ROUTES.ai.conversation, body, {
+    path: { conversation_id: conversationId },
+    config: workspaceRequest,
+  })
+}
+
+export function deleteAiConversation(conversationId: string, revision: number) {
+  return apiDelete(API_ROUTES.ai.conversation, {
+    path: { conversation_id: conversationId },
+    query: { expected_revision: revision },
     config: workspaceRequest,
   })
 }
@@ -197,21 +234,84 @@ export function updateAiFeedback(
   )
 }
 
+export async function downloadChatFile(
+  id: string,
+  index: number,
+  filename: string
+) {
+  const path = API_ROUTES.ai.attachment
+    .replace('{message_id}', encodeURIComponent(id))
+    .replace('{ordinal}', String(index))
+  const response = await fetch(buildAiUrl(path), {
+    credentials: 'include',
+    cache: 'no-store',
+  })
+  if (
+    !response.ok ||
+    !response.headers
+      .get('content-type')
+      ?.startsWith('application/octet-stream')
+  )
+    throw new Error('附件不可用')
+  const url = URL.createObjectURL(await response.blob())
+  try {
+    downloadUrl(url, filename)
+  } finally {
+    URL.revokeObjectURL(url)
+  }
+}
+
 export async function streamAiRun(
   payload: AiRunPayload,
   options: {
     onEvent: (event: AiStreamEvent) => void
+    allowLegacyFallback?: boolean
+    onLegacyEdit?: () => void
     onProtocolError?: (error: Error) => void
     signal?: AbortSignal
   }
 ) {
-  const response = await fetch(buildAiUrl(API_ROUTES.ai.runStream), {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    credentials: 'include',
-    body: JSON.stringify(payload),
-    signal: options.signal,
-  })
+  const send = (request: AiRunPayload) =>
+    fetch(buildAiUrl(API_ROUTES.ai.runStream), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify(request),
+      signal: options.signal,
+    })
+  let response = await send(payload)
+  if (
+    options.allowLegacyFallback !== false &&
+    !payload.attachments?.length &&
+    (payload.client_reply_id || payload.client_turn_id) &&
+    response.status === 422
+  ) {
+    const validation = await response
+      .clone()
+      .json()
+      .catch(() => null)
+    const errors = validation?.data ?? validation?.detail
+    if (
+      Array.isArray(errors) &&
+      errors.length === 1 &&
+      Array.isArray(errors[0]?.loc) &&
+      errors[0].loc.join('.') ===
+        (payload.client_turn_id
+          ? 'body.client_turn_id'
+          : 'body.client_reply_id') &&
+      (errors[0].type === 'extra_forbidden' ||
+        errors[0].msg === 'Extra inputs are not permitted')
+    ) {
+      // Validation rejected the request before generation. Retry once using the older contract.
+      options.onLegacyEdit?.()
+      const {
+        client_reply_id: _receipt,
+        client_turn_id: _turn,
+        ...legacy
+      } = payload
+      response = await send(legacy)
+    }
+  }
   if (!response.ok) {
     const body = (await response.json().catch(() => null)) as {
       msg?: string
@@ -221,7 +321,14 @@ export async function streamAiRun(
       typeof body?.detail === 'string'
         ? body.detail
         : body?.detail?.message || body?.msg
-    throw new Error(detail || `AI 请求失败（${response.status}）`)
+    throw Object.assign(
+      new Error(
+        response.status === 413
+          ? '请求体过大，请缩小附件后重试。'
+          : detail || `AI 请求失败（${response.status}）`
+      ),
+      { status: response.status }
+    )
   }
   if (!response.body) throw new Error('AI 流响应为空')
   await readAiSseStream(response.body, options, options.signal)

@@ -6,7 +6,7 @@ const root = resolve(import.meta.dirname, '..')
 const assetsDir = join(root, 'apps/web/dist/assets')
 const failures = []
 const routeOnlyChunk =
-  /^(?:page-(?:game-tiles|tools|keep|login|register|me|qq-callback)|manage-shell|admin-charts|video-player|tile-export|md-editor-(?:preview|editor)|echarts|zrender|VideoPage|jszip\.min|ArticleEditorPage|AdminChartsPage|AigcPage|AdminMetricsPage|AdminLogsPage|BlogDetailPage|EditorCanvasPage|tools\.page|keep|login|register|me|qqCb)\./
+  /^(?:page-(?:game-tiles|tools|keep|login|register|me|qq-callback)|manage-shell|admin-charts|video-player|tile-export|md-editor-(?:preview|editor)|echarts|zrender|VideoPage|jszip\.min|ArticleEditorPage|ArticleWorkspace|AdminChartsPage|AigcPage|AdminMetricsPage|AdminLogsPage|BlogDetailPage|EditorCanvasPage|tools\.page|keep|login|register|me|qqCb)\./
 if (!existsSync(assetsDir))
   failures.push('apps/web/dist/assets is missing; build first')
 else {
@@ -46,7 +46,9 @@ else {
     ['VideoPage', 'video-player'],
     ['jszip.min', 'tile-export'],
     ['ArticleEditorPage', 'md-editor-editor'],
+    ['ArticleWorkspace'],
     ['AdminChartsPage', 'admin-charts'],
+    ['echarts'],
     ['tools.page', 'page-tools'],
     ['keep', 'page-keep'],
     ['login', 'page-login'],
@@ -92,7 +94,8 @@ const chart = readFileSync(
   'utf8'
 )
 if (
-  !chart.includes("import('echarts/core')") ||
+  !chart.includes("import('./echarts')") ||
+  /import\(['"]echarts\//.test(chart) ||
   !chart.includes('chart?.dispose()')
 )
   failures.push(

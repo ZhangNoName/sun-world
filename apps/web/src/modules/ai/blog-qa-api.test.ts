@@ -10,9 +10,9 @@ import {
 } from './blog-qa-api'
 import formalContract from './fixtures/formal-contract.json'
 vi.mock('@/shared/api/sessionPort')
-vi.mock('@/shared/config', () => ({
+vi.mock('@/shared/config', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/shared/config')>()),
   API_BASE_URL: '/api',
-  SITE_URL: 'https://sunworld.site',
 }))
 const session = {
   snapshot: () => ({ hasUser: true, status: 'authenticated' as const }),
@@ -174,7 +174,9 @@ it('allows only exact site/current-origin citations and positive safe matching a
   const urls = [
     '/blog/1',
     '/aigc/blog-qa?article=1',
+    'https://blog.sunworld.site/blog/1',
     'https://sunworld.site/blog/1',
+    'https://www.sunworld.site/blog/1',
     `${window.location.origin}/blog/1`,
     '//sunworld.site/blog/1',
     'https://user@sunworld.site/blog/1',
@@ -200,7 +202,14 @@ it('allows only exact site/current-origin citations and positive safe matching a
     normalizeBlogQaRun({ id: 'r1', status: 'completed', sources }).sources.map(
       (source) => source.url
     )
-  ).toEqual(['/blog/1', '/aigc/blog-qa?article=1', '/blog/1', '/blog/1'])
+  ).toEqual([
+    '/blog/1',
+    '/aigc/blog-qa?article=1',
+    '/blog/1',
+    '/blog/1',
+    '/blog/1',
+    '/blog/1',
+  ])
 })
 it('does not expose backend diagnostic text in failures or fetch malformed run IDs', async () => {
   const fetch = vi.fn().mockResolvedValue(

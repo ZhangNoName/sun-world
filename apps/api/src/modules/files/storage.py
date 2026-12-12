@@ -57,12 +57,13 @@ async def store_image(
 
     upload_id = uuid4().hex
     temporary_path = storage_root / f".{upload_id}.part"
-    final_path: Path | None = None
     total_size = 0
     header = b""
 
+    owns_temporary = False
     try:
         with temporary_path.open("xb") as destination:
+            owns_temporary = True
             while chunk := await upload.read(chunk_size):
                 total_size += len(chunk)
                 if total_size > max_bytes:
@@ -103,10 +104,9 @@ async def store_image(
             size=total_size,
             media_type=media_type,
         )
-    except Exception:
-        temporary_path.unlink(missing_ok=True)
-        if final_path is not None:
-            final_path.unlink(missing_ok=True)
+    except BaseException:
+        if owns_temporary:
+            temporary_path.unlink(missing_ok=True)
         raise
     finally:
         await upload.close()
@@ -151,9 +151,11 @@ async def store_video(
     final_path = (storage_root / filename).resolve()
     total_size = 0
 
+    owns_temporary = False
     try:
         final_path.relative_to(storage_root)
         with temporary_path.open("xb") as destination:
+            owns_temporary = True
             while chunk := await upload.read(chunk_size):
                 total_size += len(chunk)
                 if total_size > max_bytes:
@@ -170,9 +172,9 @@ async def store_video(
             size=total_size,
             media_type=upload.content_type or "application/octet-stream",
         )
-    except Exception:
-        temporary_path.unlink(missing_ok=True)
-        final_path.unlink(missing_ok=True)
+    except BaseException:
+        if owns_temporary:
+            temporary_path.unlink(missing_ok=True)
         raise
     finally:
         await upload.close()

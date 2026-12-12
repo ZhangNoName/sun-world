@@ -96,8 +96,8 @@ class UserManager:
             return False
 
 
-    def get_auth_context(self, user_id, *, uow):
-        """Current account/roles in one nonlocking READ COMMITTED statement.
+    def get_auth_context(self, user_id, *, uow, lock_roles=False):
+        """Current account/roles in one READ COMMITTED statement, optionally locked through commit.
 
         This path never borrows another connection and deliberately excludes
         passwords, names, contacts and resource records from the projection.
@@ -112,7 +112,7 @@ class UserManager:
         rows = uow.fetch_all(
             "SELECT u.id, u.status, r.code FROM users u "
             "LEFT JOIN user_roles ur ON ur.user_id = u.id "
-            "LEFT JOIN roles r ON r.id = ur.role_id WHERE u.id = %s",
+            "LEFT JOIN roles r ON r.id = ur.role_id WHERE u.id = %s" + (" FOR SHARE" if lock_roles else ""),
             (int(user_id),),
         )
         if not rows:

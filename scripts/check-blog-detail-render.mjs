@@ -11,7 +11,7 @@ for (const snippet of [
   'content={reader.blogInfo.content}',
   'onCatalog={reader.handlePreviewCatalog}',
   'ref={reader.blogPreview}',
-  'params.id || search.get',
+  "search.get('id')",
 ])
   if (!page.includes(snippet))
     throw new Error(`Blog detail React render contract missing: ${snippet}`)

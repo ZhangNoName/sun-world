@@ -29,7 +29,9 @@ class IntegrationCatalogTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 200)
         connectors = response.json()["data"]
-        self.assertEqual([item["adapter_id"] for item in connectors], ["feishu", "zhihu"])
+        self.assertEqual(
+            [item["adapter_id"] for item in connectors], ["feishu", "metaphysics", "zhihu"]
+        )
         self.assertEqual(connectors[0]["execution"], "local_cli")
         self.assertNotIn("binary_path", response.text)
         self.assertNotIn("credential", response.text)

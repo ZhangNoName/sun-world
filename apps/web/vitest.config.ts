@@ -1,10 +1,12 @@
 import react from '@vitejs/plugin-react'
 import { resolve } from 'node:path'
-import { defineConfig } from 'vitest/config'
+import type { UserConfig } from 'vite'
+import type { InlineConfig } from 'vitest/node'
 import { createBaseUiSourceAliases } from '../../packages/base-ui/source-aliases'
 import { createUiSourceAliases } from '../../packages/ui/source-aliases'
 
-export default defineConfig({
+// The React plugin uses the app's Vite version. Vitest owns the test block.
+export default {
   plugins: [react()],
   resolve: {
     alias: [
@@ -41,4 +43,4 @@ export default defineConfig({
     setupFiles: ['./src/test/setup.ts'],
     restoreMocks: true,
   },
-})
+} satisfies UserConfig & { test: InlineConfig }

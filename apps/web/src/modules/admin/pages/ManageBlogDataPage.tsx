@@ -1,263 +1,355 @@
-import { useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useNavigate } from 'react-router'
 
-import { SunIcon } from '@sun-world/icons/react'
-import { Button } from '@sun-world/base-ui/button'
 import {
   Dialog,
-  DialogContent,
   DialogDescription,
   DialogTitle,
 } from '@sun-world/base-ui/dialog'
+import { SunIcon } from '@sun-world/icons/react'
+import { SwButton as Button } from '@sun-world/ui/sw-button'
+import { SwDialogContent } from '@sun-world/ui/sw-dialog'
 
 import {
-  createBlog,
   deleteBlog,
-  fetchBlogById,
+  fetchArchivedBlogs,
   fetchBlogPage,
-  updateBlog,
+  setBlogArchived,
 } from '@/modules/blog/api'
-import type { BlogRawItem, CreateBlogPayload } from '@/modules/blog/types'
-import { getAdminErrorMessage } from '../errors'
+import {
+  DraftList,
+  invalidateBlogStats,
+  useBlogBaseData,
+} from '@/modules/blog/authoring'
+import type { BlogRawItem } from '@/modules/blog/types'
+import { BLOG_IMAGE_UNAVAILABLE } from '@/shared/errors/error-codes'
 import { useManageCopy } from '../manageCopy'
 import {
   ManageDataPage,
   type ManageDataPageRef,
 } from '../components/ManageDataPage'
-import { SchemaForm } from '../components/SchemaForm'
-import type { ManageColumn, SchemaField } from '../components/ManageTypes'
+import type { ManageColumn } from '../components/ManageTypes'
 import './manage-editors.css'
 
-type BlogEditorValues = Record<string, unknown>
-
-const emptyBlog: BlogEditorValues = {
-  title: '',
-  abstract: '',
-  content: '',
-  category: '',
-  tags: '',
-  author: '',
-}
+type Action = 'archive' | 'restore' | 'delete'
+type Change = { action: Action; id: number; title: string; revision: number }
 
 export default function ManageBlogDataPage() {
   const copy = useManageCopy()
+  const text = copy.blog
   const pageRef = useRef<ManageDataPageRef<BlogRawItem>>(null)
-  const [editorOpen, setEditorOpen] = useState(false)
-  const [editingId, setEditingId] = useState<string | null>(null)
-  const [editorValues, setEditorValues] = useState<BlogEditorValues>(emptyBlog)
+  const trigger = useRef<HTMLButtonElement>(null)
+  const currentView = useRef<HTMLButtonElement>(null)
+  const navigate = useNavigate()
+  const [archived, setArchived] = useState(false)
+  const [listStatus, setListStatus] = useState<'loading' | 'ready' | 'error'>(
+    'loading'
+  )
+  const [change, setChange] = useState<Change | null>(null)
+  const [notice, setNotice] = useState<
+    | Action
+    | 'bodyUnavailable'
+    | 'imageUnavailable'
+    | 'missingRevision'
+    | 'conflict'
+  >()
+  const [failed, setFailed] = useState(false)
   const [saving, setSaving] = useState(false)
-  const [errorMessage, setErrorMessage] = useState('')
+  const submitting = useRef(false)
+  const [metadataError, setMetadataError] = useState(false)
+  const { categoryList, tagList, loadBlogBaseData } = useBlogBaseData(false)
+  const loadMetadata = useCallback(() => {
+    void loadBlogBaseData().then(
+      () => setMetadataError(false),
+      () => setMetadataError(true)
+    )
+  }, [loadBlogBaseData])
+  useEffect(loadMetadata, [loadMetadata])
 
+  const begin = useCallback(
+    (action: Action, row: BlogRawItem, button: HTMLButtonElement) => {
+      const { id, revision, title } = row
+      if (
+        !id ||
+        revision == null ||
+        !Number.isSafeInteger(revision) ||
+        revision < 0
+      ) {
+        setNotice('missingRevision')
+        return
+      }
+      trigger.current = button
+      setFailed(false)
+      setNotice(undefined)
+      // Never look up a newer revision on behalf of an existing confirmation.
+      setChange({ action, id, title, revision })
+    },
+    []
+  )
+
+  const blocked = saving || listStatus !== 'ready'
   const columns = useMemo<Array<ManageColumn<BlogRawItem>>>(
     () => [
       {
         key: 'title',
-        title: copy.blog.title,
+        title: text.title,
         search: {
-          label: copy.blog.keyword,
-          placeholder: copy.blog.searchTitle,
+          label: text.keyword,
+          placeholder: text.searchTitle,
         },
-        render: ({ row }) => <strong>{row.title || copy.blog.untitled}</strong>,
+        render: ({ row }) => (
+          <>
+            <strong className="block max-w-[min(66vw,24rem)] whitespace-normal break-all">
+              {row.title || text.untitled}
+            </strong>
+            <div
+              role="group"
+              aria-label={`${text.actions} · ${row.title || text.untitled}`}
+              className="manage-row-actions"
+            >
+              {!archived && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={blocked || !row.id}
+                  onClick={() => navigate(`/write?article=${row.id}`)}
+                >
+                  {text.edit}
+                </Button>
+              )}
+              {([archived ? 'restore' : 'archive', 'delete'] as const).map(
+                (action) => (
+                  <Button
+                    key={action}
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    disabled={blocked || !row.id}
+                    onClick={(event) => begin(action, row, event.currentTarget)}
+                  >
+                    {text.changes[action].label}
+                  </Button>
+                )
+              )}
+            </div>
+          </>
+        ),
+      },
+      {
+        key: archived ? 'archived_at' : 'updated_at',
+        title: archived ? text.archivedAt : text.updated,
+        type: 'date',
       },
       {
         key: 'category',
-        title: copy.blog.category,
-        type: 'number',
-        formatter: (value) => (value == null ? '—' : String(value)),
+        title: text.category,
+        formatter: (value) =>
+          value
+            ? (categoryList.find((item) => item.id === value)?.name ??
+              '#' + String(value))
+            : '—',
       },
       {
         key: 'tag',
-        title: copy.blog.tags,
+        title: text.tags,
         render: ({ value }) =>
-          Array.isArray(value) && value.length ? value.join(', ') : '—',
+          Array.isArray(value) && value.length
+            ? value
+                .map(
+                  (id) =>
+                    tagList.find((item) => item.id === id)?.name ?? '#' + id
+                )
+                .join('、')
+            : '—',
       },
-      { key: 'byte_num', title: copy.blog.words, type: 'number' },
-      { key: 'comment_num', title: copy.blog.comments, type: 'number' },
-      { key: 'view_num', title: copy.blog.views, type: 'number' },
-      { key: 'updated_at', title: copy.blog.updated, type: 'date' },
-      {
-        key: 'id',
-        title: copy.blog.actions,
-        render: ({ row }) => (
-          <div className="manage-row-actions">
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => void openBlogEditor(row)}
-            >
-              {copy.blog.edit}
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => void removeBlog(row)}
-            >
-              {copy.blog.delete}
-            </Button>
-          </div>
-        ),
-      },
+      { key: 'byte_num', title: text.words, type: 'number' },
+      { key: 'comment_num', title: text.comments, type: 'number' },
+      { key: 'view_num', title: text.views, type: 'number' },
     ],
-    [copy]
+    [archived, begin, blocked, text, navigate, categoryList, tagList]
   )
 
-  const fields: Array<SchemaField<BlogEditorValues>> = [
-    { name: 'title', label: copy.blog.title, type: 'input', required: true },
-    {
-      name: 'abstract',
-      label: copy.blog.abstract,
-      type: 'textarea',
-      required: true,
-    },
-    {
-      name: 'content',
-      label: copy.blog.content,
-      type: 'textarea',
-      required: true,
-    },
-    {
-      name: 'category',
-      label: copy.blog.categoryId,
-      type: 'number',
-      required: true,
-    },
-    {
-      name: 'tags',
-      label: copy.blog.tags,
-      type: 'input',
-      placeholder: copy.blog.tagsPlaceholder,
-    },
-    { name: 'author', label: copy.blog.author, type: 'input' },
-  ]
-
-  async function saveBlog(values: BlogEditorValues) {
-    if (saving) return
+  async function applyChange() {
+    if (!change || blocked || submitting.current) return
+    submitting.current = true
     setSaving(true)
-    setErrorMessage('')
-    const payload: CreateBlogPayload = {
-      title: String(values.title ?? '').trim(),
-      abstract: String(values.abstract ?? '').trim(),
-      content: String(values.content ?? ''),
-      category: Number(values.category),
-      tag: String(values.tags ?? '')
-        .split(',')
-        .map((tag) => tag.trim())
-        .filter(Boolean),
-      author: String(values.author ?? '').trim() || null,
-    }
+    setFailed(false)
+    const { id, action, revision } = change
     try {
-      if (editingId) await updateBlog(editingId, payload)
-      else await createBlog(payload)
-      setEditorOpen(false)
-      setEditingId(null)
-      setEditorValues({ ...emptyBlog })
-      await pageRef.current?.refresh()
-    } catch (reason) {
-      setErrorMessage(getAdminErrorMessage(reason))
+      if (action === 'delete') await deleteBlog(id, revision)
+      else await setBlogArchived(id, action === 'archive', revision)
+      invalidateBlogStats()
+      setNotice(action)
+    } catch (error) {
+      const status = (error as { status?: number } | null)?.status
+      if (action === 'restore' && status === 422) {
+        setNotice(
+          (error as { code?: string }).code === BLOG_IMAGE_UNAVAILABLE
+            ? 'imageUnavailable'
+            : 'bodyUnavailable'
+        )
+      } else if (status !== 409 && status !== 404) {
+        setFailed(true)
+        return
+      } else setNotice('conflict')
     } finally {
+      submitting.current = false
       setSaving(false)
     }
-  }
-
-  async function openBlogEditor(row: BlogRawItem) {
-    if (!row.id) return
-    setErrorMessage('')
-    try {
-      const detail = await fetchBlogById(String(row.id))
-      setEditingId(String(row.id))
-      setEditorValues({
-        title: detail.title ?? '',
-        abstract: detail.abstract ?? '',
-        content: detail.content ?? '',
-        category: detail.category ?? '',
-        tags: Array.isArray(detail.tag) ? detail.tag.join(', ') : '',
-        author: detail.author ?? '',
-      })
-      setEditorOpen(true)
-    } catch (reason) {
-      setErrorMessage(getAdminErrorMessage(reason))
-    }
-  }
-
-  async function removeBlog(row: BlogRawItem) {
-    if (!row.id || !window.confirm(copy.blog.confirmDelete(row.title))) return
-    setErrorMessage('')
-    try {
-      await deleteBlog(row.id)
-      await pageRef.current?.refresh()
-    } catch (reason) {
-      setErrorMessage(getAdminErrorMessage(reason))
-    }
+    setChange(null)
+    void pageRef.current?.refresh()
   }
 
   return (
     <div className="manage-dictionaries-page">
-      {errorMessage ? (
-        <p className="manage-editor-error" role="alert">
-          {errorMessage}
-        </p>
-      ) : null}
+      <div
+        className="manage-data-page__toolbar-actions"
+        role="group"
+        aria-label={copy.nav.blog}
+      >
+        {[false, true].map((value) => (
+          <Button
+            type="button"
+            key={String(value)}
+            ref={archived === value ? currentView : undefined}
+            variant={archived === value ? 'default' : 'outline'}
+            aria-pressed={archived === value}
+            disabled={saving}
+            onClick={() => {
+              if (value === archived) return
+              setNotice(undefined)
+              setChange(null)
+              setArchived(value)
+            }}
+          >
+            {value ? text.archived : text.published}
+          </Button>
+        ))}
+        <Button
+          type="button"
+          variant="ghost"
+          disabled={saving || listStatus === 'loading'}
+          onClick={() => {
+            setNotice(undefined)
+            if (metadataError) loadMetadata()
+            void pageRef.current?.refresh()
+          }}
+        >
+          {text.refresh}
+        </Button>
+      </div>
+      {metadataError && <p role="status">{text.metadataError}</p>}
+      {notice &&
+        (notice === 'bodyUnavailable' ||
+        notice === 'imageUnavailable' ||
+        notice === 'conflict' ||
+        notice === 'missingRevision' ? (
+          <p className="manage-editor-error" role="alert">
+            {text[notice]}
+          </p>
+        ) : (
+          <p role="status">{text.changes[notice].success}</p>
+        ))}
       <ManageDataPage
+        key={archived ? 'archived' : 'published'}
         ref={pageRef}
+        selectable={false}
         title={copy.nav.blog}
-        description={copy.blog.description}
+        description={archived ? text.archivedDescription : text.description}
         columns={columns}
         rowKey={(row) => row.id ?? row.title}
-        fetchPage={async ({ page, pageSize, search }) => {
-          const result = await fetchBlogPage(page, pageSize, {
-            keyword: String(search.title ?? ''),
-            sortBy: String(search.sortBy ?? 'updated_at') as
-              | 'updated_at'
-              | 'created_at'
-              | 'view_num',
-            sortOrder: String(search.sortOrder ?? 'desc') as 'asc' | 'desc',
-          })
-          return {
-            rows: result.list ?? [],
-            total: result.total ?? 0,
-            page: result.page,
-            pageSize: result.page_size,
+        fetchPage={async ({ page, pageSize, search }, signal) => {
+          setChange(null)
+          setListStatus('loading')
+          const keyword = String(search.title ?? '').trim()
+          try {
+            const result = archived
+              ? await fetchArchivedBlogs(page, pageSize, { keyword }, signal)
+              : await fetchBlogPage(
+                  page,
+                  pageSize,
+                  {
+                    keyword,
+                    sortBy: 'updated_at',
+                    sortOrder: 'desc',
+                  },
+                  signal
+                )
+            if (!signal.aborted) setListStatus('ready')
+            return {
+              rows: result.list ?? [],
+              total: result.total ?? 0,
+              page: result.page,
+              pageSize: result.page_size,
+            }
+          } catch {
+            if (!signal.aborted) setListStatus('error')
+            throw new Error(copy.table.loadError)
           }
         }}
         toolbar={{
           right: (
-            <Button
-              onClick={() => {
-                setEditingId(null)
-                setEditorValues({ ...emptyBlog })
-                setEditorOpen(true)
-              }}
-            >
-              <SunIcon name="plus" />
-              {copy.blog.newArticle}
-            </Button>
+            <div className="manage-row-actions">
+              <DraftList />
+              <Button onClick={() => navigate('/write')}>
+                <SunIcon name="plus" />
+                {text.newArticle}
+              </Button>
+            </div>
           ),
         }}
       />
-      <Dialog
-        open={editorOpen}
-        onOpenChange={(open) => {
-          if (!open && !saving) setEditorOpen(false)
-        }}
-      >
-        <DialogContent className="manage-editor-drawer">
-          <DialogTitle>{copy.blog.editorTitle(Boolean(editingId))}</DialogTitle>
-          <DialogDescription>
-            {copy.blog.editorDescription(Boolean(editingId))}
-          </DialogDescription>
-          <SchemaForm
-            fields={fields}
-            values={editorValues}
-            onChange={(name, value) =>
-              setEditorValues((current) => ({ ...current, [name]: value }))
+      {change && (
+        <Dialog
+          open
+          onOpenChange={(open) => {
+            if (!open && !submitting.current) setChange(null)
+          }}
+        >
+          <SwDialogContent
+            showCloseButton={false}
+            className="max-h-[85dvh] overflow-y-auto"
+            finalFocus={() =>
+              trigger.current?.isConnected && !trigger.current.disabled
+                ? trigger.current
+                : currentView.current
             }
-            onSubmit={(values) => void saveBlog(values)}
-            submitting={saving}
-            submitLabel={
-              editingId ? copy.blog.saveChanges : copy.blog.createArticle
-            }
-          />
-        </DialogContent>
-      </Dialog>
+          >
+            <DialogTitle>{text.changes[change.action].label}</DialogTitle>
+            <DialogDescription>
+              <strong className="mb-2 block break-all">
+                {change.title || text.untitled}
+              </strong>
+              {text.changes[change.action].warning}
+            </DialogDescription>
+            {failed && (
+              <p role="alert" className="manage-editor-error">
+                {text.failure}
+              </p>
+            )}
+            <div className="manage-row-actions justify-end">
+              <Button
+                type="button"
+                variant="ghost"
+                disabled={saving}
+                onClick={() => setChange(null)}
+              >
+                {text.cancel}
+              </Button>
+              <Button
+                type="button"
+                variant={change.action === 'delete' ? 'destructive' : 'default'}
+                loading={saving}
+                disabled={blocked}
+                onClick={() => void applyChange()}
+              >
+                {text.changes[change.action].confirm}
+              </Button>
+            </div>
+          </SwDialogContent>
+        </Dialog>
+      )}
     </div>
   )
 }

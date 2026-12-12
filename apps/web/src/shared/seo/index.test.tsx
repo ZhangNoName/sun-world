@@ -12,7 +12,7 @@ describe('SEO writers', () => {
     expect(document.title).toBe('Article')
     expect(document.querySelector('link[rel="canonical"]')).toHaveAttribute(
       'href',
-      'https://sunworld.site/blog/1'
+      'https://blog.sunworld.site/blog/1'
     )
     expect(document.querySelector('meta[name="robots"]')).toHaveAttribute(
       'content',

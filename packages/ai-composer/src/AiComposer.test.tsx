@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { createRef, useRef, useState } from 'react'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
@@ -77,6 +77,37 @@ function ComposerHarness({
 }
 
 describe('AiComposer core', () => {
+  it('hides the picker and rejects file overrides for text-only chat', async () => {
+    const composerRef = createRef<AiComposerHandle>()
+    const onSubmit = vi.fn()
+    render(
+      <ComposerHarness
+        maxFiles={0}
+        composerRef={composerRef}
+        onSubmit={onSubmit}
+      />
+    )
+    expect(screen.queryByLabelText('添加附件')).toBeNull()
+    await act(async () => {
+      expect(
+        await composerRef.current?.submit({
+          markdown: 'read',
+          files: [new File(['text'], 'note.txt')],
+        })
+      ).toBe(false)
+    })
+    expect(screen.getByRole('alert')).toHaveTextContent('仅支持文本')
+    expect(onSubmit).not.toHaveBeenCalled()
+    await act(async () => {
+      expect(await composerRef.current?.submit({ markdown: 'hello' })).toBe(
+        true
+      )
+    })
+    expect(onSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({ markdown: 'hello', files: [] })
+    )
+  })
+
   it('expands compact chat controls while a command is selected', async () => {
     const user = userEvent.setup()
     const view = render(

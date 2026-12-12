@@ -14,6 +14,7 @@
     "dev:api": "node scripts/start-api.mjs",
     "dev:api:install": "node scripts/start-api.mjs --install-only",
     "dev:local": "node dev.mjs",
+    "dev:editor": "pnpm -F @sun-world/editor run watch",
     "dev:icons": "pnpm -F @sun-world/icons dev",
     "watch:editor": "pnpm -F @sun-world/editor run watch",
     "build": "pnpm build:editor && pnpm build:icons && pnpm build:base-ui && pnpm build:ui && pnpm build:ai-composer && pnpm build:ai-ui && pnpm build:web",

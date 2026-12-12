@@ -24,5 +24,7 @@ apps/api/src/conf/local.override.yml
 apps/api/src/conf/local.override.yaml
 apps/api/uploads
 apps/api/runtime
+data/audit-logs/
+apps/api/data/audit-logs/
 *.env
 .env

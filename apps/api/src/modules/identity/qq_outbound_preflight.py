@@ -12,7 +12,7 @@ from .providers import OAuthProviderRegistry, QQOAuthProvider, _oauth_http_clien
 
 EXPECTED_PUBLIC_ORIGINS = {
     "AUTH_PUBLIC_API_ORIGIN": "https://api.sunworld.site",
-    "AUTH_PUBLIC_WEB_ORIGIN": "https://sunworld.site",
+    "AUTH_PUBLIC_WEB_ORIGIN": "https://blog.sunworld.site",
 }
 EXPECTED_RUNTIME_ENV = "production"
 DISABLED_PROVIDER_CONFIGURATION = {

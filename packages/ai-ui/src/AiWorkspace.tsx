@@ -1,6 +1,6 @@
 import {
+  useCallback,
   useEffect,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -30,8 +30,12 @@ import { SwDialogContent } from '@sun-world/ui/sw-dialog'
 import { SwTooltip } from '@sun-world/ui/sw-tooltip'
 
 import { AiMessageView } from './AiMessageView'
+import { AiHistoryList } from './AiHistoryList'
 import { AiProviderSettings } from './AiProviderSettings'
+import { useConversationDraft } from './useConversationDraft'
+import { useTranscriptScroll } from './useTranscriptScroll'
 import type {
+  AiHistoryControls,
   AiProviderDraft,
   AiRendererRegistry,
   AiRunState,
@@ -68,7 +72,15 @@ export interface AiWorkspaceProps {
   runState: AiRunState
   providers?: AiUiProvider[]
   providerProfiles?: AiUiProviderProfile[]
+  renderAnswerAction?: (message: AiUiMessage) => ReactNode
+  historyNotice?: ReactNode
+  historyControls?: AiHistoryControls
+  modelNotice?: ReactNode
+  maxFiles?: AiComposerProps['maxFiles']
+  attachmentMode?: AiComposerProps['attachmentMode']
+  onDownloadAttachment?: (messageId: string, index: number) => Promise<void>
   commands?: AiComposerCommand[]
+  canSubmitWithoutModel?: AiComposerProps['canSubmitWithoutModel']
   composerModelControl?:
     | ReactNode
     | ((
@@ -89,8 +101,8 @@ export interface AiWorkspaceProps {
   onSelectConversation: (id: string) => void
   onSend: (payload: AiComposerSubmitPayload) => void | Promise<void>
   onStop: () => void
-  onEditMessage: (messageId: string, content: string) => void
-  onRegenerate: (messageId: string) => void
+  onEditMessage: (messageId: string, content: string, modelId: string) => void
+  onRegenerate: (messageId: string, modelId: string) => void
   onRetry?: () => void
   onFeedback: (messageId: string, value: 'like' | 'dislike' | 'none') => void
   onSaveProvider?: (draft: AiProviderDraft) => void | Promise<void>
@@ -103,7 +115,15 @@ export function AiWorkspace({
   runState,
   providers = [],
   providerProfiles = [],
+  renderAnswerAction,
+  historyNotice,
+  historyControls,
+  modelNotice,
+  maxFiles,
+  attachmentMode,
+  onDownloadAttachment,
   commands = [],
+  canSubmitWithoutModel,
   composerModelControl,
   renderers,
   sidebarNavigation,
@@ -128,18 +148,31 @@ export function AiWorkspace({
 }: AiWorkspaceProps) {
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [isMobile, setIsMobile] = useState(false)
-  const [searchOpen, setSearchOpen] = useState(false)
-  const [searchQuery, setSearchQuery] = useState('')
+  const [searchOpen, setSearchOpen] = useState(!!historyControls?.query)
+  const [localQuery, setLocalQuery] = useState('')
+  const searchQuery = historyControls?.query ?? localQuery
+  const setSearchQuery = historyControls?.onQueryChange ?? setLocalQuery
   const [pluginsOpen, setPluginsOpen] = useState(false)
   const [recentOpen, setRecentOpen] = useState(true)
-  const [recentNewestFirst, setRecentNewestFirst] = useState(true)
+  const [localNewestFirst, setLocalNewestFirst] = useState(true)
+  const recentNewestFirst = historyControls?.newestFirst ?? localNewestFirst
+  const setRecentNewestFirst =
+    historyControls?.onNewestFirstChange ?? setLocalNewestFirst
   const recentSortLabel = recentNewestFirst
     ? '按最早会话排序'
     : '按最近会话排序'
-  const [draft, setDraft] = useState('')
+  const draft = useConversationDraft(
+    activeConversationId,
+    messages,
+    attachmentMode ? isAuthenticated : undefined
+  )
   const composerRef = useRef<AiComposerHandle>(null)
-  const transcriptRef = useRef<HTMLElement>(null)
-  const followTranscript = useRef(true)
+  const { transcriptRef, onScroll, loadOlder } = useTranscriptScroll(
+    activeConversationId,
+    messages,
+    runState.status,
+    historyControls
+  )
   const sidebarRef = useRef<HTMLDivElement>(null)
   const railOpenRef = useRef<HTMLButtonElement>(null)
   const closeSidebarRef = useRef<HTMLButtonElement>(null)
@@ -158,7 +191,7 @@ export function AiWorkspace({
     : defaultProvider?.id
       ? `model:${defaultProvider.id}`
       : ''
-  const [selectedModelId, setSelectedModelId] = useState(defaultModelId)
+  const [chosenModelId, setChosenModelId] = useState('')
   const [currentSidebarWidth, setCurrentSidebarWidth] = useState(sidebarWidth)
   const drag = useRef<{
     pointerId: number
@@ -169,16 +202,6 @@ export function AiWorkspace({
   const resizeFrame = useRef<number | null>(null)
 
   useEffect(() => setCurrentSidebarWidth(sidebarWidth), [sidebarWidth])
-
-  useLayoutEffect(() => {
-    followTranscript.current = true
-  }, [activeConversationId])
-
-  useLayoutEffect(() => {
-    const transcript = transcriptRef.current
-    if (transcript && followTranscript.current)
-      transcript.scrollTop = transcript.scrollHeight
-  }, [activeConversationId, messages, runState.status])
 
   useEffect(
     () => () => {
@@ -209,19 +232,12 @@ export function AiWorkspace({
     [enabledProviders, providerProfiles]
   )
 
-  useEffect(() => {
-    if (defaultProfile) {
-      setSelectedModelId(`profile:${defaultProfile.id}`)
-      return
-    }
-    if (defaultProvider) setSelectedModelId(`model:${defaultProvider.id}`)
-  }, [defaultProfile?.id, defaultProvider?.id])
-
-  useEffect(() => {
-    if (!composerModels.some((model) => model.id === selectedModelId)) {
-      setSelectedModelId(composerModels[0]?.id ?? defaultModelId)
-    }
-  }, [composerModels, defaultModelId, selectedModelId])
+  // A late catalog or profile response must not replace an explicit choice.
+  const selectedModelId = composerModels.some(
+    (model) => model.id === chosenModelId
+  )
+    ? chosenModelId
+    : defaultModelId || composerModels[0]?.id || ''
 
   useEffect(() => {
     if (typeof window.matchMedia !== 'function') return
@@ -245,8 +261,19 @@ export function AiWorkspace({
   }, [isMobile, searchOpen, sidebarOpen])
 
   useEffect(() => {
-    if (!isMobile || !sidebarOpen || pluginsOpen) return
+    const sidebar = sidebarRef.current
+    if (!sidebar || !isMobile || !sidebarOpen || pluginsOpen) return
+    // A portalled menu or dialog owns Escape even while focus is moving
+    // between its trigger and the overlay.
     const handleKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (
+        event.defaultPrevented ||
+        sidebar.ownerDocument.querySelector(
+          ':is([role="dialog"], [role="menu"]):not([data-closed])'
+        ) ||
+        sidebar.querySelector('[aria-haspopup="menu"][aria-expanded="true"]')
+      )
+        return
       if (event.key === 'Escape') {
         event.preventDefault()
         setSidebarOpen(false)
@@ -270,11 +297,13 @@ export function AiWorkspace({
         first.focus()
       }
     }
-    document.addEventListener('keydown', handleKeyDown)
-    return () => document.removeEventListener('keydown', handleKeyDown)
+    sidebar.addEventListener('keydown', handleKeyDown)
+    return () => sidebar.removeEventListener('keydown', handleKeyDown)
   }, [isMobile, pluginsOpen, sidebarOpen])
 
+  const controlled = !!historyControls
   const visibleConversations = useMemo(() => {
+    if (controlled) return conversations
     const normalizedQuery = searchQuery.trim().toLocaleLowerCase()
     const conversationsWithContent = conversations.filter(
       (conversation) =>
@@ -293,6 +322,7 @@ export function AiWorkspace({
   }, [
     activeConversationId,
     conversations,
+    controlled,
     messages.length,
     recentNewestFirst,
     searchQuery,
@@ -338,11 +368,11 @@ export function AiWorkspace({
     resizeSidebar(currentSidebarWidth + (event.key === 'ArrowLeft' ? -16 : 16))
   }
 
-  const closeSidebar = () => {
+  const closeSidebar = useCallback(() => {
     setPluginsOpen(false)
     setSidebarOpen(false)
     queueMicrotask(() => railOpenRef.current?.focus())
-  }
+  }, [])
 
   const openSidebar = () => setSidebarOpen(true)
 
@@ -352,6 +382,7 @@ export function AiWorkspace({
   }
 
   const openRecent = () => {
+    if (historyControls?.archived) historyControls.onArchivedChange(false)
     setRecentOpen(true)
     setSidebarOpen(true)
     queueMicrotask(() => recentRef.current?.focus())
@@ -359,41 +390,72 @@ export function AiWorkspace({
 
   const startFreshConversation = () => {
     onNewConversation()
-    composerRef.current?.reset()
+    if (
+      !activeConversationId ||
+      (activeConversationId.startsWith('chat-local-') && !messages.length)
+    )
+      composerRef.current?.reset()
     if (isMobile) setSidebarOpen(false)
     queueMicrotask(() => composerRef.current?.focus())
   }
 
-  const selectConversation = (id: string) => {
-    onSelectConversation(id)
-    if (isMobile) setSidebarOpen(false)
-  }
+  const selectConversation = useCallback(
+    (id: string) => {
+      onSelectConversation(id)
+      if (isMobile) closeSidebar()
+    },
+    [closeSidebar, isMobile, onSelectConversation]
+  )
 
   const renderComposer = () => (
-    <AiComposer
-      ref={composerRef}
-      variant="chat"
-      layout={messages.length ? 'stacked' : 'auto'}
-      value={draft}
-      onValueChange={setDraft}
-      placeholder="询问 Sun World AI"
-      loading={runState.status === 'running'}
-      models={composerModels}
-      modelId={selectedModelId}
-      onModelChange={setSelectedModelId}
-      modelControl={
-        typeof composerModelControl === 'function'
-          ? composerModelControl({
-              models: composerModels,
-              modelId: selectedModelId,
-              onModelChange: setSelectedModelId,
-            })
-          : composerModelControl
-      }
-      commands={commands}
-      onSubmit={onSend}
-      onCancel={onStop}
-    />
+    <>
+      {(draft.error || draft.hasAlternate) && (
+        <div className={draft.error ? 'sw-ai-error' : 'mb-2'}>
+          {draft.error && <p role="alert">{draft.error}</p>}
+          {draft.hasAlternate && (
+            <SwButton
+              variant="outline"
+              disabled={draft.pending || runState.status === 'running'}
+              onClick={draft.swap}
+            >
+              {draft.error ? '找回发送失败的问题' : '切换草稿'}
+            </SwButton>
+          )}
+        </div>
+      )}
+      <AiComposer
+        key={draft.editorKey}
+        ref={composerRef}
+        variant="chat"
+        layout={messages.length ? 'stacked' : 'auto'}
+        value={draft.value}
+        onValueChange={draft.onValueChange}
+        placeholder="询问 Sun World AI"
+        loading={runState.status === 'running' || draft.pending}
+        maxFiles={attachmentMode && !isAuthenticated ? 0 : maxFiles}
+        attachmentMode={attachmentMode}
+        files={attachmentMode ? draft.files : undefined}
+        onFilesChange={attachmentMode ? draft.onFilesChange : undefined}
+        models={composerModels}
+        modelId={selectedModelId}
+        onModelChange={setChosenModelId}
+        modelControl={
+          typeof composerModelControl === 'function'
+            ? composerModelControl({
+                models: composerModels,
+                modelId: selectedModelId,
+                onModelChange: setChosenModelId,
+              })
+            : composerModelControl
+        }
+        commands={commands}
+        canSubmitWithoutModel={canSubmitWithoutModel}
+        onSubmit={
+          attachmentMode ? (payload) => draft.send(payload, onSend) : onSend
+        }
+        onCancel={onStop}
+      />
+    </>
   )
 
   const renderError = () =>
@@ -404,8 +466,12 @@ export function AiWorkspace({
           <Button
             type="button"
             variant="outline"
-            onClick={onRetry}
-            disabled={!onRetry}
+            onClick={() => {
+              if (runState.retryDraft && onRetry) {
+                void draft.send(runState.retryDraft, () => onRetry(), true)
+              } else onRetry?.()
+            }}
+            disabled={!onRetry || historyControls?.disabled}
           >
             重试
           </Button>
@@ -510,6 +576,7 @@ export function AiWorkspace({
                 aria-label="搜索聊天"
                 aria-expanded={searchOpen}
                 onClick={() => {
+                  if (searchOpen && historyControls?.query) setSearchQuery('')
                   setSearchOpen((value) => !value)
                   queueMicrotask(() => searchRef.current?.focus())
                 }}
@@ -571,11 +638,11 @@ export function AiWorkspace({
               <SunIcon name="edit" />
               <span>新聊天</span>
             </Button>
-            <a className={sidebarRowLinkClass} href="/blog">
+            <a className={sidebarRowLinkClass} href="/home">
               <SunIcon name="file-text" />
-              <span>资料库</span>
+              <span>博客文章</span>
             </a>
-            <a className={sidebarRowLinkClass} href="/canvas">
+            <a className={sidebarRowLinkClass} href="/canvas?view=projects">
               <SunIcon name="frame" />
               <span>项目</span>
             </a>
@@ -616,6 +683,7 @@ export function AiWorkspace({
                   <AiProviderSettings
                     providers={enabledProviders}
                     profiles={providerProfiles}
+                    notice={modelNotice}
                     onSave={onSaveProvider}
                   />
                 </div>
@@ -631,11 +699,32 @@ export function AiWorkspace({
                 type="button"
                 variant="ghost"
                 className="sw-ai-recents-toggle"
-                aria-expanded={recentOpen}
-                onClick={() => setRecentOpen((value) => !value)}
+                aria-expanded={controlled ? undefined : recentOpen}
+                aria-pressed={
+                  historyControls ? !historyControls.archived : undefined
+                }
+                onClick={() => {
+                  if (!historyControls) setRecentOpen((value) => !value)
+                  else if (historyControls.archived)
+                    historyControls.onArchivedChange(false)
+                }}
               >
                 最近
               </SwButton>
+              {historyControls && (
+                <SwButton
+                  type="button"
+                  variant="ghost"
+                  className="sw-ai-recents-toggle"
+                  aria-pressed={historyControls.archived}
+                  onClick={() => {
+                    if (!historyControls.archived)
+                      historyControls.onArchivedChange(true)
+                  }}
+                >
+                  已归档
+                </SwButton>
+              )}
               <SwTooltip content={recentSortLabel}>
                 <Button
                   type="button"
@@ -643,35 +732,23 @@ export function AiWorkspace({
                   variant="ghost"
                   aria-label={recentSortLabel}
                   aria-pressed={!recentNewestFirst}
-                  onClick={() => setRecentNewestFirst((value) => !value)}
+                  onClick={() => setRecentNewestFirst(!recentNewestFirst)}
                 >
                   <SunIcon name="arrow-up-down" size="xs" />
                 </Button>
               </SwTooltip>
             </div>
-            {recentOpen ? (
-              <nav className="sw-ai-conversation-list" aria-label="最近聊天">
-                {visibleConversations.map((conversation) => (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    key={conversation.id}
-                    aria-current={
-                      conversation.id === activeConversationId
-                        ? 'page'
-                        : undefined
-                    }
-                    onClick={() => selectConversation(conversation.id)}
-                  >
-                    <span>{conversation.title}</span>
-                  </Button>
-                ))}
-                {visibleConversations.length === 0 ? (
-                  <p>
-                    {searchQuery ? '没有匹配的聊天' : '开始聊天后会显示在这里'}
-                  </p>
-                ) : null}
-              </nav>
+            {recentOpen || controlled ? (
+              <AiHistoryList
+                controls={historyControls}
+                recentRef={recentRef}
+                conversations={visibleConversations}
+                activeId={activeConversationId}
+                query={searchQuery}
+                notice={historyNotice}
+                onSelect={selectConversation}
+                onDeleted={draft.discard}
+              />
             ) : null}
           </section>
 
@@ -682,9 +759,7 @@ export function AiWorkspace({
               </span>
               <span className="sw-ai-account-copy">
                 <strong>{accountLabel}</strong>
-                <small>
-                  {isAuthenticated ? '账号已同步' : '登录后同步聊天'}
-                </small>
+                <small>{isAuthenticated ? '已登录' : '登录后同步聊天'}</small>
               </span>
               <SunIcon name="settings" size="sm" />
             </a>
@@ -699,7 +774,7 @@ export function AiWorkspace({
             aria-valuemin={224}
             aria-valuemax={420}
             aria-valuenow={currentSidebarWidth}
-            tabIndex={0}
+            tabIndex={isMobile ? -1 : 0}
             onPointerDown={startResize}
             onPointerMove={continueResize}
             onPointerUp={finishResize}
@@ -733,6 +808,7 @@ export function AiWorkspace({
             <div className="sw-ai-home-inner sw-ai-centered">
               <h1 id="sw-ai-home-title">今天有什么计划？</h1>
               <div className="sw-ai-home-composer">{renderComposer()}</div>
+              {modelNotice}
               <div className="sw-ai-suggestions" aria-label="建议问题">
                 {suggestedPrompts.map((suggestion) => (
                   <Button
@@ -757,31 +833,60 @@ export function AiWorkspace({
               ref={transcriptRef}
               className="sw-ai-transcript"
               aria-live="polite"
-              onScroll={(event) => {
-                const transcript = event.currentTarget
-                followTranscript.current =
-                  transcript.scrollHeight -
-                    transcript.clientHeight -
-                    transcript.scrollTop <=
-                  40
-              }}
+              onScroll={onScroll}
             >
               <div className="sw-ai-transcript-inner sw-ai-centered">
+                {historyControls &&
+                  (historyControls.hasOlder ||
+                    historyControls.olderError ||
+                    historyControls.loadingOlder) && (
+                    <div className="sw-ai-older-messages">
+                      {historyControls.olderError && (
+                        <p role="alert">{historyControls.olderError}</p>
+                      )}
+                      <SwButton
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        loading={historyControls.loadingOlder}
+                        disabled={historyControls.disabled}
+                        onClick={loadOlder}
+                      >
+                        {historyControls.loadingOlder
+                          ? '正在加载…'
+                          : historyControls.olderError
+                            ? '重试加载更早的消息'
+                            : '加载更早的消息'}
+                      </SwButton>
+                    </div>
+                  )}
                 {messages.map((message) => (
                   <AiMessageView
                     key={message.renderKey ?? message.id}
                     message={message}
-                    busy={runState.status === 'running'}
+                    busy={
+                      runState.status === 'running' || historyControls?.disabled
+                    }
                     renderers={renderers}
-                    onEdit={onEditMessage}
-                    onRegenerate={onRegenerate}
+                    onEdit={(id, content) =>
+                      onEditMessage(id, content, selectedModelId)
+                    }
+                    onRegenerate={(id) => onRegenerate(id, selectedModelId)}
                     onFeedback={onFeedback}
+                    onDownloadAttachment={onDownloadAttachment}
+                    answerAction={
+                      message.role === 'assistant' &&
+                      message.status === 'completed'
+                        ? renderAnswerAction?.(message)
+                        : null
+                    }
                   />
                 ))}
                 {renderError()}
               </div>
             </section>
             <div className="sw-ai-composer-wrap">
+              {modelNotice}
               {renderComposer()}
               <small>AI 可能会出错，请核对重要信息。</small>
             </div>

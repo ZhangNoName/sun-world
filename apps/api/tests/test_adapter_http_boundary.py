@@ -55,6 +55,7 @@ class AdapterHttpBoundaryTests(unittest.TestCase):
                         'id': 2, 'status': 1, 'roles': [{'code': 'normal'}],
                     }
                 self.assertEqual(self.client.get('/admin/ai/metrics').status_code, status)
+                self.assertEqual(self.client.get('/admin/ai/outcomes').status_code, status)
                 self.assertEqual(self.client.get('/admin/ai/providers').status_code, status)
                 response = self.client.post('/file/image/upload', files={
                     'file': ('../../private-name.png', PNG, 'image/png'),
@@ -83,6 +84,35 @@ class AdapterHttpBoundaryTests(unittest.TestCase):
                 self.assertNotIn('private-name', accepted.text)
                 self.assertEqual((root / filename).read_bytes(), PNG)
                 self.assertEqual(len(list(root.iterdir())), 1)
+
+    def test_admin_outcomes_validate_queries_return_private_pages_and_surface_unavailability(self):
+        from src.modules.ai.public import AiRunOutcomes, AiService
+        from src.modules.ai.run_outcomes import MySqlRunOutcomes
+
+        database = Mock()
+        database.unit_of_work.side_effect = RuntimeError("private details")
+        store = MySqlRunOutcomes(database)
+        service = AiService(Mock(), Mock(), outcomes=store)
+        self.application.dependency_overrides[self.admin.get_admin_ai_service] = lambda: service
+        route = "/admin/ai/outcomes"
+        for query in ("?limit=51", "?limit=-1", "?cursor=" + "a" * 111):
+            self.assertEqual(self.client.get(route + query).status_code, 422)
+        self.assertEqual(self.client.get(route + "?cursor=bad").status_code, 400)
+        database.unit_of_work.assert_not_called()
+        failed = self.client.get(route)
+        self.assertEqual(failed.status_code, 503)
+        self.assertNotIn("private details", failed.text)
+        data = AiRunOutcomes(
+            started_at="2026-12-12T00:00:00Z", ended_at="2026-12-13T00:00:00Z",
+            completed=0, failed=1, cancelled=1, input_tokens=None, output_tokens=None,
+            unknown_usage=2, failures=[], next_cursor=None,
+        )
+        with patch.object(store, "snapshot", return_value=data) as read:
+            response = self.client.get(route + "?limit=0")
+            read.assert_called_once_with(None, 0)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.headers["cache-control"], "private, no-store")
+        self.assertEqual(response.json()["data"], data.model_dump())
 
     def test_admin_reads_same_metrics_and_maps_public_typed_error_without_success_stub(self):
         metrics_module = importlib.import_module('src.modules.ai.run_metrics')

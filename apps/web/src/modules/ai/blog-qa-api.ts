@@ -98,7 +98,13 @@ function sourcePath(value: unknown, articleId: number): string | null {
   if (!/^https?:\/\//.test(value)) return null
   try {
     const url = new URL(value)
-    const origins = [new URL(SITE_URL).origin, window.location.origin]
+    // Saved answers can contain absolute article URLs from before the blog moved.
+    const origins = [
+      SITE_URL,
+      window.location.origin,
+      'https://sunworld.site',
+      'https://www.sunworld.site',
+    ]
     if (
       !origins.includes(url.origin) ||
       url.username ||

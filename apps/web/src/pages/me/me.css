@@ -54,7 +54,6 @@
 }
 
 .me-guest-card p,
-.me-hero p,
 .me-ai-card p {
   margin: 0;
   color: var(--text-secondary);
@@ -125,10 +124,6 @@
   border: 3px solid var(--bg-component);
   border-radius: var(--radius-full);
   box-shadow: var(--shadow-md);
-}
-
-.me-hero p {
-  margin-top: var(--space-2);
 }
 
 .me-eyebrow {

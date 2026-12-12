@@ -16,7 +16,7 @@ from threading import RLock
 from urllib.parse import urlsplit
 from uuid import uuid4
 
-from src.core.auth import Principal
+from src.core.auth import AuthorizationUnavailable, Principal
 from src.core.csrf import canonical_origin
 from src.modules.ai.public import agent_answer_blocks
 from .cleanup import finish_cleanup, run_sync
@@ -127,6 +127,8 @@ class RunGateway:
             return principal
         except LedgerError:
             raise
+        except AuthorizationUnavailable:
+            raise LedgerError('AGENT_RUNTIME_UNAVAILABLE') from None
         except Exception:
             raise LedgerError('AGENT_ACTIVE_SESSION_REQUIRED') from None
 

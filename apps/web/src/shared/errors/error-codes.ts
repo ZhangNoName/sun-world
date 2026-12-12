@@ -22,6 +22,7 @@ export const AUTH_REGISTER_CONFLICT = 'AUTH_REGISTER_CONFLICT'
 
 // ---- BLOG (博客) ----
 export const BLOG_NOT_FOUND = 'BLOG_NOT_FOUND'
+export const BLOG_IMAGE_UNAVAILABLE = 'BLOG_IMAGE_UNAVAILABLE'
 export const BLOG_CREATE_FAILED = 'BLOG_CREATE_FAILED'
 export const BLOG_UPDATE_FAILED = 'BLOG_UPDATE_FAILED'
 export const BLOG_DELETE_FAILED = 'BLOG_DELETE_FAILED'
@@ -151,6 +152,14 @@ export const ERROR_CODE_DETAILS = {
     namespace: 'BLOG',
     title: 'Blog not found',
     defaultMessage: '文章未找到，可能已被删除或链接无效。',
+    severity: 'warning',
+    retryable: false,
+  },
+  [BLOG_IMAGE_UNAVAILABLE]: {
+    code: BLOG_IMAGE_UNAVAILABLE,
+    namespace: 'BLOG',
+    title: 'Article image unavailable',
+    defaultMessage: '请检查正文中的插图，重新上传原图或替换图片。',
     severity: 'warning',
     retryable: false,
   },

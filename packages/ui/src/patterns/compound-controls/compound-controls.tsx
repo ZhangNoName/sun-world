@@ -16,7 +16,7 @@ export function DialogPanel({
   children,
   ...props
 }: React.ComponentProps<typeof Dialog> & {
-  trigger: ReactNode
+  trigger?: ReactNode
   title: string
   contentClassName?: string
   overlayClassName?: string
@@ -24,7 +24,7 @@ export function DialogPanel({
 }) {
   return (
     <Dialog {...props}>
-      <DialogTrigger render={trigger as React.ReactElement} />
+      {trigger && <DialogTrigger render={trigger as React.ReactElement} />}
       <SwDialogContent
         className={contentClassName}
         overlayClassName={overlayClassName}

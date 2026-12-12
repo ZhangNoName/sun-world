@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Check CORS compatibility and cookie-write origins stay deliberately separate."""
 import ast
+import re
 from pathlib import Path
 
 
@@ -9,12 +10,14 @@ APP_INSTANCE = ROOT / "apps" / "api" / "app_instance.py"
 DEPLOY_WORKFLOW = ROOT / ".github" / "workflows" / "deploy.yml"
 
 CORS_REQUIRED_ORIGINS = [
+    "https://blog.sunworld.site",
     "https://sunworld.site",
     "https://www.sunworld.site",
     "https://zsf.shopping",
     "https://www.zsf.shopping",
 ]
 CSRF_REQUIRED_ORIGINS = [
+    "https://blog.sunworld.site",
     "https://sunworld.site",
     "https://www.sunworld.site",
     "https://api.sunworld.site",
@@ -72,7 +75,7 @@ def _find_origin_defaults(function_name: str) -> tuple[list[str], list[str]]:
 
 def _assert_required_origins(
     label: str,
-    values: str | list[str],
+    values: list[str],
     required_origins: list[str],
 ) -> None:
     missing = [origin for origin in required_origins if origin not in values]
@@ -131,16 +134,23 @@ def main() -> None:
         )
 
     workflow = DEPLOY_WORKFLOW.read_text(encoding="utf-8")
+
+    def deployment_origins(variable: str) -> list[str]:
+        match = re.search(rf'^\s*{variable}="([^"]+)"$', workflow, re.MULTILINE)
+        if not match:
+            raise AssertionError(f"Missing {variable} in deployment workflow")
+        return match[1].split(",")
+
     _assert_required_origins(
         ".github/workflows/deploy.yml CORS config",
-        workflow,
+        deployment_origins("API_CORS_ORIGINS"),
         CORS_REQUIRED_ORIGINS,
     )
     if "BLOG_CORS_ORIGINS=" not in workflow:
         raise AssertionError("deploy workflow must pass BLOG_CORS_ORIGINS to API containers")
     _assert_required_origins(
         ".github/workflows/deploy.yml CSRF config",
-        workflow,
+        deployment_origins("API_CSRF_ALLOWED_ORIGINS"),
         CSRF_REQUIRED_ORIGINS,
     )
     if "AUTH_CSRF_ALLOWED_ORIGINS=" not in workflow:

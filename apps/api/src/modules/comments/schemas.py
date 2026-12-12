@@ -20,6 +20,7 @@ class CommentInput(BaseModel):
 
 class CommentReview(BaseModel):
     status: Literal["approved", "rejected"]
+    expected_review_version: int | None = Field(default=None, ge=0, strict=True)
 
 
 class BlogComment(BaseModel):
@@ -41,3 +42,25 @@ class CommentPage(BaseModel):
     total: int
     page: int
     page_size: int
+
+
+class AdminComment(BlogComment):
+    article_title: str
+    archived: bool
+    article_available: bool
+    review_version: int
+
+
+class AdminCommentPage(CommentPage):
+    items: list[AdminComment]
+
+
+class PendingCommentSummary(BaseModel):
+    pending_count: int
+    archived_count: int
+    oldest_at: datetime | None
+
+    @field_validator("oldest_at")
+    @classmethod
+    def oldest_utc(cls, value):
+        return value.replace(tzinfo=timezone.utc) if value and value.tzinfo is None else value

@@ -1,60 +1,109 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { fetchBlogCategories, fetchBlogStats, fetchBlogTags } from '../api'
-import type { CategoryResponse, StatsResponse, TagResponse } from '../types'
-
-const emptyStats: StatsResponse = {
-  blog_count: 0,
-  category_count: 0,
-  tag_count: 0,
-  total_view_num: 0,
+function cachedResource<T>(fetchValue: () => Promise<T>, lifetime = 300_000) {
+  let value: T | undefined
+  let expires = 0
+  let pending: Promise<T> | undefined
+  return {
+    get value() {
+      return value
+    },
+    invalidate() {
+      pending = undefined
+      value = undefined
+      expires = 0
+    },
+    load() {
+      if (value !== undefined && Date.now() < expires)
+        return Promise.resolve(value)
+      if (pending) return pending
+      const request: Promise<T> = fetchValue()
+        .then((result) => {
+          if (pending === request) {
+            value = result
+            expires = Date.now() + lifetime
+          }
+          return result
+        })
+        .finally(() => {
+          if (pending === request) pending = undefined
+        })
+      pending = request
+      return request
+    },
+  }
 }
 
-let cache:
-  | {
-      categories: CategoryResponse[]
-      tags: TagResponse[]
-      stats: StatsResponse
-    }
-  | undefined
-let pending: Promise<NonNullable<typeof cache>> | undefined
+const categories = cachedResource(() => fetchBlogCategories())
+const tags = cachedResource(() => fetchBlogTags())
+const statistics = cachedResource(() => fetchBlogStats(), 30_000)
+const refreshers = new Set<(metadata: boolean) => void>()
 
-export function useBlogBaseData() {
-  const [categoryList, setCategoryList] = useState(cache?.categories ?? [])
-  const [tagList, setTagList] = useState(cache?.tags ?? [])
-  const [stats, setStats] = useState(cache?.stats ?? emptyStats)
+export function invalidateBlogStats(metadata = false) {
+  statistics.invalidate()
+  if (metadata) {
+    categories.invalidate()
+    tags.invalidate()
+  }
+  for (const refresh of refreshers) refresh(metadata)
+}
+
+export function useBlogBaseData(includeStats = true) {
+  const [categoryList, setCategoryList] = useState(categories.value ?? [])
+  const [tagList, setTagList] = useState(tags.value ?? [])
+  const [stats, setStats] = useState(statistics.value)
+  const [statsFailed, setStatsFailed] = useState(false)
   const [loading, setLoading] = useState(false)
+  const version = useRef(0)
 
   const loadBlogBaseData = useCallback(async () => {
+    const request = ++version.current
+    const current = () => request === version.current
     setLoading(true)
+    setStatsFailed(false)
     try {
-      pending ??= Promise.all([
-        fetchBlogCategories(),
-        fetchBlogTags(),
-        fetchBlogStats(),
-      ]).then(([categories, tags, nextStats]) => ({
-        categories,
-        tags,
-        stats: nextStats,
-      }))
-      cache = await pending
-      setCategoryList(cache.categories)
-      setTagList(cache.tags)
-      setStats(cache.stats)
-    } catch (error) {
-      pending = undefined
-      throw error
+      const results = await Promise.allSettled([
+        categories.load().then((list) => current() && setCategoryList(list)),
+        tags.load().then((list) => current() && setTagList(list)),
+        includeStats &&
+          statistics
+            .load()
+            .then((result) => current() && setStats(result))
+            .catch((reason) => {
+              if (current()) setStatsFailed(true)
+              throw reason
+            }),
+      ])
+      for (const result of results) {
+        if (current() && result.status === 'rejected') throw result.reason
+      }
     } finally {
-      setLoading(false)
+      if (current()) setLoading(false)
     }
-  }, [])
+  }, [includeStats])
+
+  useEffect(() => {
+    const refresh = (metadata: boolean) => {
+      if (metadata || includeStats)
+        void loadBlogBaseData().catch(() => undefined)
+    }
+    refreshers.add(refresh)
+    return () => {
+      refreshers.delete(refresh)
+      version.current++
+    }
+  }, [includeStats, loadBlogBaseData])
 
   return {
     tagList,
     categoryList,
     stats,
+    statsFailed,
     loading,
-    loaded: Boolean(cache),
+    loaded: Boolean(
+      categories.value && tags.value && (!includeStats || statistics.value)
+    ),
     loadBlogBaseData,
   }
 }

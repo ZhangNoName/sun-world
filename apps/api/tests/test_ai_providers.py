@@ -585,6 +585,24 @@ class ProviderOutboundSecurityTests(unittest.IsolatedAsyncioTestCase):
                     await self._collect(incomplete)
                 self.assertEqual(caught.exception.code, "AI_PROVIDER_PROTOCOL_ERROR")
 
+    async def test_chat_completions_error_after_partial_output_is_terminal(self):
+        from src.modules.ai.errors import AiDomainError
+        from src.modules.ai.providers import OpenAiCompatibleProvider
+
+        for raw in (b'{"error":{"message":"private upstream details"}}',
+                    b'{"type":"error","message":"private upstream details"}',
+                    b'{"choices":[{"finish_reason":"error","delta":{}}]}'):
+            chunks = (b'data: {"choices":[{"delta":{"content":"partial"}}]}\n\n',
+                      b'data: ' + raw + b'\n\n', b'data: [DONE]\n\n')
+            provider = OpenAiCompatibleProvider(
+                provider_config(), allowed_hosts=("models.example.com",), resolver=FakeResolver(),
+                dependency_loader=lambda: fake_http_dependencies({}, chunks=chunks),
+            )
+            with self.assertRaises(AiDomainError) as caught:
+                await self._collect(provider)
+            self.assertEqual(caught.exception.code, "AI_PROVIDER_PROTOCOL_ERROR")
+            self.assertNotIn("private", caught.exception.message)
+
     async def test_chat_completions_records_usage_only_chunks(self):
         from src.modules.ai.providers import OpenAiCompatibleProvider
 

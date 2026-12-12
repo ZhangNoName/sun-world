@@ -33,8 +33,10 @@ export interface ManageDataPageProps<T> {
   columns: Array<ManageColumn<T>>
   rowKey: (row: T) => string | number
   fetchPage: ManageFetchPage<T>
+  initialSearch?: Record<string, unknown>
   pageSize?: number
   pageSizeOptions?: number[]
+  selectable?: boolean
   onSelectionChange?: (rows: T[]) => void
   toolbar?: {
     left?: ReactNode | ((context: TableToolbarContext<T>) => ReactNode)
@@ -51,22 +53,25 @@ function ManageDataPageInner<T>(
     columns,
     rowKey,
     fetchPage,
+    initialSearch,
     pageSize = 10,
     pageSizeOptions,
+    selectable = true,
     onSelectionChange,
     toolbar,
   }: ManageDataPageProps<T>,
   ref: ForwardedRef<ManageDataPageRef<T>>
 ) {
   const copy = useManageCopy()
+  const [firstSearch] = useState(() => initialSearch ?? {})
   const initialRequest: RequestState = useMemo(
-    () => ({ search: {}, page: 1, pageSize }),
-    [pageSize]
+    () => ({ search: firstSearch, page: 1, pageSize }),
+    [firstSearch, pageSize]
   )
   const [request, setRequest] = useState<RequestState>(initialRequest)
   const requestRef = useRef(request)
-  const draftSearchRef = useRef<Record<string, unknown>>({})
-  const [draftSearch, setDraftSearch] = useState<Record<string, unknown>>({})
+  const draftSearchRef = useRef(firstSearch)
+  const [draftSearch, setDraftSearch] = useState(firstSearch)
   const [rows, setRows] = useState<T[]>([])
   const rowsRef = useRef(rows)
   const [total, setTotal] = useState(0)
@@ -75,11 +80,13 @@ function ManageDataPageInner<T>(
   const [isStale, setIsStale] = useState(false)
   const [selectedRows, setSelectedRows] = useState<T[]>([])
   const selectedRowsRef = useRef<T[]>([])
-  selectedRowsRef.current = selectedRows
   const tableRef = useRef<ManageTablePageRef<T>>(null)
   const requestId = useRef(0)
   const controllerRef = useRef<AbortController | null>(null)
-  const didLoad = useRef(false)
+  const fetchPageRef = useRef(fetchPage)
+  useEffect(() => {
+    fetchPageRef.current = fetchPage
+  }, [fetchPage])
 
   const loadRequest = useCallback(
     async (nextRequest: RequestState) => {
@@ -94,7 +101,10 @@ function ManageDataPageInner<T>(
       setErrorMessage('')
       setIsStale(hadRows)
       try {
-        const result = await fetchPage(nextRequest, controller.signal)
+        const result = await fetchPageRef.current(
+          nextRequest,
+          controller.signal
+        )
         if (currentId !== requestId.current) return
         const nextRows = result.rows ?? []
         if (
@@ -123,14 +133,15 @@ function ManageDataPageInner<T>(
         if (currentId === requestId.current) setIsLoading(false)
       }
     },
-    [copy.table.loadError, fetchPage]
+    [copy.table.loadError]
   )
 
   useEffect(() => {
-    if (didLoad.current) return
-    didLoad.current = true
-    void loadRequest(initialRequest)
-    return () => controllerRef.current?.abort()
+    void loadRequest({ ...initialRequest, search: requestRef.current.search })
+    return () => {
+      requestId.current += 1
+      controllerRef.current?.abort()
+    }
   }, [initialRequest, loadRequest])
 
   const handleSearchChange = (name: string, value: unknown) => {
@@ -221,6 +232,7 @@ function ManageDataPageInner<T>(
       </header>
       <ManageTable
         ref={tableRef}
+        selectable={selectable}
         columns={columns}
         rows={rows}
         rowKey={rowKey}

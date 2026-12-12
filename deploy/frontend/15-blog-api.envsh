@@ -1,0 +1,39 @@
+#!/bin/sh
+# Sourced by the Nginx image before it renders default.conf.template.
+# Older source builds used an absolute browser API URL for both clients.
+case "${BLOG_BROWSER_API_BASE:-}" in
+    http://*|https://*) blog_default=$BLOG_BROWSER_API_BASE ;;
+    *) blog_default=https://api.sunworld.site ;;
+esac
+blog_base=${BLOG_PUBLIC_API_ORIGIN:-$blog_default}
+case "$blog_base" in
+    *[[:space:]]*) echo "Blog API upstream must not contain whitespace." >&2; return 1 ;;
+esac
+# Convert UTF-8 path bytes to URL escapes before substituting into the Nginx
+# template. Keep existing escapes and ordinary path characters byte-for-byte.
+blog_authority=${blog_base#*://}
+BLOG_UPSTREAM_ORIGIN=${blog_base%%://*}://${blog_authority%%/*}
+BLOG_UPSTREAM_PATH=$(printf '%s' "${blog_base#"$BLOG_UPSTREAM_ORIGIN"}" | od -An -v -tu1 | LC_ALL=C awk '
+    { for (i = 1; i <= NF; i++) {
+        if ($i >= 128) printf "%%%02X", $i
+        else printf "%c", $i
+    } }')
+case ${1:-} in
+    */15-blog-api.envsh) blog_rules=${1%/*}/blog-api-base.pattern ;;
+    *) blog_rules=/docker-entrypoint.d/blog-api-base.pattern ;;
+esac
+if ! printf '%s\n' "$BLOG_UPSTREAM_ORIGIN$BLOG_UPSTREAM_PATH" | LC_ALL=C grep -Eq -f "$blog_rules"; then
+    echo "Use an absolute HTTP(S) article API base without credentials, query or fragment; percent-encode other reserved path characters." >&2
+    return 1
+fi
+case "${BLOG_UPSTREAM_ORIGIN#*://}" in
+    *]) ;; # IPv6 literal without an explicit port.
+    *:*) if ! awk -v port="${BLOG_UPSTREAM_ORIGIN##*:}" 'BEGIN {exit !(port + 0 >= 1 && port + 0 <= 65535)}'; then
+             echo "Blog API upstream port must be between 1 and 65535." >&2
+             return 1
+         fi ;;
+esac
+while [ "${BLOG_UPSTREAM_PATH%/}" != "$BLOG_UPSTREAM_PATH" ]; do
+    BLOG_UPSTREAM_PATH=${BLOG_UPSTREAM_PATH%/}
+done
+export BLOG_UPSTREAM_ORIGIN BLOG_UPSTREAM_PATH

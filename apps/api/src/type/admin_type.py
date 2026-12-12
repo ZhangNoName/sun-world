@@ -45,6 +45,8 @@ class MetricAlert(BaseModel):
 
 class AdminAlertsSnapshot(BaseModel):
     generated_at: datetime = Field(description="Snapshot generation time.")
+    request_samples: int = Field(ge=0, description="Requests for this process since start. Latency uses at most 200.")
+    vital_samples: int = Field(ge=0, description="Web Vital observations for this process since start.")
     alerts: list[MetricAlert] = Field(default_factory=list)
     alert_count: int = Field(ge=0, description="Total active alerts.")
     warning_count: int = Field(ge=0, description="Active warning alerts.")

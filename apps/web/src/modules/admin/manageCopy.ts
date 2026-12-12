@@ -1,10 +1,65 @@
 import { useSyncExternalStore } from 'react'
+import type { components } from '@sun-world/contracts'
 
 import i18n from '@/i18n'
 
 export type ManageLocale = 'zh' | 'en'
 
 export interface ManageCopy {
+  comments: {
+    title: string
+    description: string
+    article: string
+    author: string
+    content: string
+    time: string
+    status: string
+    actions: string
+    unavailableArticle: string
+    approve: string
+    reject: string
+    refresh: string
+    failure: string
+    states: { pending: string; approved: string; rejected: string }
+  }
+  aiOperations: {
+    title: string
+    intro: string
+    process: string
+    description: string
+    refresh: string
+    since: string
+    latency: string
+    samples: string
+    logs: string
+    outcomes: string
+    range: string
+    refreshOutcomes: string
+    details: string
+    empty: string
+    incomplete: string
+    total: string
+    usage: string
+    input: string
+    output: string
+    unknownUsage: string
+    unknown: string
+    usageNote: string
+    failures: string
+    noFailures: string
+    noDetails: string
+    missingId: string
+    loadMore: string
+    moreFailed: string
+    reasons: Record<components['schemas']['AiRunFailure']['code'], string>
+    fields: {
+      started: string
+      active: string
+      completed: string
+      failed: string
+      cancelled: string
+    }
+  }
   language: {
     label: string
     trigger: string
@@ -18,6 +73,8 @@ export interface ManageCopy {
     overview: string
     requestMetrics: string
     content: string
+    comments: string
+    aiOperations: string
     blog: string
     ai: string
     models: string
@@ -87,6 +144,7 @@ export interface ManageCopy {
     title: string
     description: string
     averageDuration: string
+    chartUnavailable: string
     retry: string
     empty: string
   }
@@ -97,6 +155,9 @@ export interface ManageCopy {
     updated: (value: string) => string
     notLoaded: string
     refresh: string
+    requestsTitle: string
+    unavailable: (label: string, stale: boolean) => string
+    retry: (label: string) => string
     activeAlerts: string
     noActiveAlerts: string
     statusCodes: string
@@ -147,14 +208,33 @@ export interface ManageCopy {
     updated: string
     actions: string
     edit: string
-    delete: string
+    published: string
+    archived: string
+    archivedAt: string
+    archivedDescription: string
+    refresh: string
+    cancel: string
+    metadataError: string
+    missingRevision: string
+    bodyUnavailable: string
+    imageUnavailable: string
+    conflict: string
+    failure: string
+    changes: Record<
+      'archive' | 'restore' | 'delete',
+      {
+        label: string
+        confirm: string
+        warning: string
+        success: string
+      }
+    >
     editorTitle: (editing: boolean) => string
     description: string
     editorDescription: (editing: boolean) => string
     newArticle: string
     createArticle: string
     saveChanges: string
-    confirmDelete: (title: string) => string
     abstract: string
     content: string
     categoryId: string
@@ -170,6 +250,7 @@ export interface ManageCopy {
     model: string
     baseUrl: string
     authMode: string
+    supportsImages: string
     noAuth: string
     bearerAuth: string
     credential: string
@@ -267,6 +348,69 @@ export interface ManageCopy {
 
 const manageCopies: Record<ManageLocale, ManageCopy> = {
   zh: {
+    comments: {
+      title: '评论审核',
+      description:
+        '新评论先审核后公开。通过后计入文章评论数，驳回已公开评论将同步隐藏。',
+      article: '文章 ID',
+      author: '作者',
+      content: '评论内容',
+      time: '提交时间',
+      status: '状态',
+      actions: '审核操作',
+      unavailableArticle: '文章正文已不可用，可以驳回这条评论。',
+      approve: '通过',
+      reject: '驳回',
+      refresh: '刷新',
+      failure: '操作失败，请刷新列表确认状态后重试。',
+      states: { pending: '待审核', approved: '已通过', rejected: '已驳回' },
+    },
+    aiOperations: {
+      title: 'AI 运行监控',
+      intro: '按生成结果排查普通聊天故障。未受理的请求请查看请求指标。',
+      process: '当前进程累计',
+      description:
+        '各 API 进程单独计数，重启归零。p95 取当前进程最近 500 次结束的运行。',
+      refresh: '刷新进程指标',
+      since: '统计起点',
+      latency: '运行耗时 p95',
+      samples: '样本数',
+      logs: '查看审计日志',
+      outcomes: '普通聊天 · 近 24 小时',
+      range: '结束时间（本地）',
+      refreshOutcomes: '刷新聊天结果',
+      details: '查看失败明细',
+      empty: '这段时间暂无已记录的结束结果。',
+      incomplete: '当前进程有部分运行未能写入，统计结果可能不完整。',
+      total: '已结束',
+      usage: '模型用量',
+      input: '输入 Token',
+      output: '输出 Token',
+      unknownUsage: '用量未知的运行',
+      unknown: '未知',
+      usageNote:
+        '仅合计模型已返回的 Token。未知用量按全部已结束的运行统计，包含失败和取消。此处数据不用于计费。',
+      failures: '失败明细',
+      noFailures: '这段时间暂无已记录的失败。',
+      noDetails: '有失败记录，但明细暂时不可用。请刷新聊天结果。',
+      missingId: '无请求 ID',
+      loadMore: '加载更多失败记录',
+      moreFailed:
+        '加载更多失败记录时出错。已保留当前列表，若仍失败请刷新统计。',
+      reasons: {
+        AI_PROVIDER_FAILED: '模型服务失败',
+        AI_STORAGE_UNAVAILABLE: '存储不可用',
+        AI_INVALID_REQUEST: '请求无效',
+        AI_INTERNAL_ERROR: '内部错误',
+      },
+      fields: {
+        started: '已受理',
+        active: '进行中',
+        completed: '成功',
+        failed: '失败',
+        cancelled: '取消',
+      },
+    },
     language: {
       label: '语言',
       trigger: '语言：中文',
@@ -281,6 +425,8 @@ const manageCopies: Record<ManageLocale, ManageCopy> = {
       requestMetrics: '请求指标',
       content: '内容管理',
       blog: '博客管理',
+      comments: '评论审核',
+      aiOperations: '运行监控',
       ai: 'AI 管理',
       models: '模型管理',
       system: '系统管理',
@@ -346,6 +492,7 @@ const manageCopies: Record<ManageLocale, ManageCopy> = {
       title: '运营概览',
       description: '按路由对比平均请求耗时。',
       averageDuration: '平均耗时',
+      chartUnavailable: '图表暂时无法显示，请重试或刷新页面。',
       retry: '重试',
       empty: '暂无路由数据。',
     },
@@ -356,6 +503,12 @@ const manageCopies: Record<ManageLocale, ManageCopy> = {
       updated: (value) => `更新于 ${value}`,
       notLoaded: '尚未加载',
       refresh: '刷新',
+      requestsTitle: '接口请求',
+      unavailable: (label, stale) =>
+        stale
+          ? `${label}刷新失败，当前显示上次成功加载的数据。`
+          : `${label}加载失败。`,
+      retry: (label) => `重试加载${label}`,
       activeAlerts: '活动告警',
       noActiveAlerts: '暂无活动告警。',
       statusCodes: '状态码',
@@ -407,7 +560,41 @@ const manageCopies: Record<ManageLocale, ManageCopy> = {
       updated: '更新时间',
       actions: '操作',
       edit: '编辑',
-      delete: '删除',
+      published: '已公开',
+      archived: '已归档',
+      archivedAt: '归档时间',
+      archivedDescription:
+        '归档文章已对访客隐藏。恢复公开后，原链接将重新可用。',
+      refresh: '刷新',
+      cancel: '取消',
+      metadataError: '分类或标签暂时不可用，以下显示编号。',
+      missingRevision: '缺少文章版本信息，请刷新列表后重试。',
+      bodyUnavailable: '归档正文不可用，无法恢复公开。请先检查正文存储。',
+      imageUnavailable:
+        '插图不可用，无法恢复公开。请让上传者重新上传原图后再试。',
+      conflict: '文章已变更或已移除。请核对最新列表后重新操作。',
+      failure: '操作失败，请重试或刷新列表。',
+      changes: {
+        archive: {
+          label: '归档',
+          confirm: '确认归档',
+          warning:
+            '归档后，访客无法查看文章。你可以在已归档列表中恢复公开，继续使用原链接。',
+          success: '文章已归档。',
+        },
+        restore: {
+          label: '恢复公开',
+          confirm: '确认恢复公开',
+          warning: '文章将重新公开，访客可以通过原链接阅读。',
+          success: '文章已恢复公开。',
+        },
+        delete: {
+          label: '删除',
+          confirm: '确认删除',
+          warning: '删除后无法在后台恢复这篇文章。',
+          success: '文章已删除。',
+        },
+      },
       editorTitle: (editing) => (editing ? '编辑文章' : '新建文章'),
       description: '搜索、审核已发布内容，并进入文章编辑流程。',
       editorDescription: (editing) =>
@@ -415,7 +602,6 @@ const manageCopies: Record<ManageLocale, ManageCopy> = {
       newArticle: '新建文章',
       createArticle: '创建文章',
       saveChanges: '保存修改',
-      confirmDelete: (title) => `确定删除博客“${title}”？`,
       abstract: '摘要',
       content: '内容',
       categoryId: '分类 ID',
@@ -431,6 +617,7 @@ const manageCopies: Record<ManageLocale, ManageCopy> = {
       model: '模型',
       baseUrl: '基础 URL',
       authMode: '认证方式',
+      supportsImages: '此模型支持图片输入',
       noAuth: '无需认证',
       bearerAuth: 'Bearer Token',
       credential: '凭据',
@@ -492,7 +679,8 @@ const manageCopies: Record<ManageLocale, ManageCopy> = {
       duration: '耗时',
       requestId: '请求 ID',
       title: '审计日志',
-      description: '只读查看经过脱敏的事件，用于运营审查和请求追踪。',
+      description:
+        '按请求 ID 精确查找，最多显示保留日志中匹配条件的最新 100 条事件。较早的记录可能已被清理。',
       refresh: '刷新',
       severityLabels: {
         debug: '调试',
@@ -535,6 +723,78 @@ const manageCopies: Record<ManageLocale, ManageCopy> = {
     },
   },
   en: {
+    comments: {
+      title: 'Comment moderation',
+      description:
+        'Comments become public after approval. Rejecting a published comment also updates the article count.',
+      article: 'Article ID',
+      author: 'Author',
+      content: 'Comment',
+      time: 'Submitted',
+      status: 'Status',
+      actions: 'Review',
+      unavailableArticle:
+        'The article is unavailable. You can reject this comment.',
+      approve: 'Approve',
+      reject: 'Reject',
+      refresh: 'Refresh',
+      failure:
+        'The operation failed. Refresh to confirm the current state and retry.',
+      states: {
+        pending: 'Pending',
+        approved: 'Approved',
+        rejected: 'Rejected',
+      },
+    },
+    aiOperations: {
+      title: 'AI run monitoring',
+      intro:
+        'Review standard chat outcomes. Requests rejected before a run starts appear in request metrics.',
+      process: 'Current process totals',
+      description:
+        'Each API process counts separately and resets on restart. The p95 latency covers its latest 500 finished runs.',
+      refresh: 'Refresh process metrics',
+      since: 'Since',
+      latency: 'Run latency p95',
+      samples: 'Samples',
+      logs: 'View audit logs',
+      outcomes: 'Standard chat · Last 24 hours',
+      range: 'Finished (local time)',
+      refreshOutcomes: 'Refresh chat outcomes',
+      details: 'View failure details',
+      empty: 'No finished runs recorded for this period.',
+      incomplete:
+        'This process could not save some runs. Totals may be incomplete.',
+      total: 'Finished',
+      usage: 'Model usage',
+      input: 'Input tokens',
+      output: 'Output tokens',
+      unknownUsage: 'Runs with unknown usage',
+      unknown: 'Unknown',
+      usageNote:
+        'Only reported tokens are counted. Unknown usage includes all finished runs without a report, including failures and cancellations. These figures are for monitoring only.',
+      failures: 'Failure details',
+      noFailures: 'No failures recorded for this period.',
+      noDetails:
+        'Failures were recorded, but details are unavailable. Refresh the chat outcomes.',
+      missingId: 'No request ID',
+      loadMore: 'Load more failures',
+      moreFailed:
+        'Could not load more failures. Your current list is still shown. Refresh the statistics if retrying fails.',
+      reasons: {
+        AI_PROVIDER_FAILED: 'Model service failure',
+        AI_STORAGE_UNAVAILABLE: 'Storage unavailable',
+        AI_INVALID_REQUEST: 'Invalid request',
+        AI_INTERNAL_ERROR: 'Internal error',
+      },
+      fields: {
+        started: 'Accepted',
+        active: 'Active',
+        completed: 'Completed',
+        failed: 'Failed',
+        cancelled: 'Cancelled',
+      },
+    },
     language: {
       label: 'Language',
       trigger: 'Language: English',
@@ -549,6 +809,8 @@ const manageCopies: Record<ManageLocale, ManageCopy> = {
       requestMetrics: 'Request metrics',
       content: 'Content management',
       blog: 'Blog management',
+      comments: 'Comment moderation',
+      aiOperations: 'Run monitoring',
       ai: 'AI management',
       models: 'Model management',
       system: 'System management',
@@ -614,6 +876,7 @@ const manageCopies: Record<ManageLocale, ManageCopy> = {
       title: 'Operations overview',
       description: 'Compare average request duration by route.',
       averageDuration: 'Average duration',
+      chartUnavailable: 'The chart is unavailable. Retry or refresh the page.',
       retry: 'Retry',
       empty: 'No route data available.',
     },
@@ -625,6 +888,12 @@ const manageCopies: Record<ManageLocale, ManageCopy> = {
       updated: (value) => `Updated ${value}`,
       notLoaded: 'Not loaded yet',
       refresh: 'Refresh',
+      requestsTitle: 'API requests',
+      unavailable: (label, stale) =>
+        stale
+          ? `Could not refresh ${label}. Showing the last successful snapshot.`
+          : `Could not load ${label}.`,
+      retry: (label) => `Retry loading ${label}`,
       activeAlerts: 'Active alerts',
       noActiveAlerts: 'No active alerts.',
       statusCodes: 'Status codes',
@@ -676,7 +945,45 @@ const manageCopies: Record<ManageLocale, ManageCopy> = {
       updated: 'Updated',
       actions: 'Actions',
       edit: 'Edit',
-      delete: 'Delete',
+      published: 'Published',
+      archived: 'Archived',
+      archivedAt: 'Archived on',
+      archivedDescription:
+        'Archived articles are hidden from visitors. Publishing again restores access at the original link.',
+      refresh: 'Refresh',
+      cancel: 'Cancel',
+      metadataError: 'Categories or tags are unavailable. Showing IDs.',
+      missingRevision:
+        'The article version is missing. Refresh the list and try again.',
+      bodyUnavailable:
+        'The archived article body is unavailable. Check its storage before restoring it.',
+      imageUnavailable:
+        'An article image is unavailable. Ask the uploader to upload the original file again before restoring.',
+      conflict:
+        'The article changed or was removed. Review the latest list before trying again.',
+      failure: 'The action failed. Try again or refresh the list.',
+      changes: {
+        archive: {
+          label: 'Archive',
+          confirm: 'Confirm archive',
+          warning:
+            'Visitors will no longer see the article. You can publish it again from Archived using the original link.',
+          success: 'Article archived.',
+        },
+        restore: {
+          label: 'Publish again',
+          confirm: 'Confirm publication',
+          warning:
+            'The article will be public again. Visitors can read it at the original link.',
+          success: 'Article published again.',
+        },
+        delete: {
+          label: 'Delete',
+          confirm: 'Confirm deletion',
+          warning: 'You cannot restore a deleted article from this dashboard.',
+          success: 'Article deleted.',
+        },
+      },
       editorTitle: (editing) => (editing ? 'Edit article' : 'New article'),
       description:
         'Search, review, and open the authoring workflow for published content.',
@@ -687,7 +994,6 @@ const manageCopies: Record<ManageLocale, ManageCopy> = {
       newArticle: 'New article',
       createArticle: 'Create article',
       saveChanges: 'Save changes',
-      confirmDelete: (title) => `Delete blog “${title}”?`,
       abstract: 'Abstract',
       content: 'Content',
       categoryId: 'Category ID',
@@ -703,6 +1009,7 @@ const manageCopies: Record<ManageLocale, ManageCopy> = {
       model: 'Model',
       baseUrl: 'Base URL',
       authMode: 'Authentication',
+      supportsImages: 'Supports image input',
       noAuth: 'No authentication',
       bearerAuth: 'Bearer token',
       credential: 'Credential',
@@ -766,7 +1073,7 @@ const manageCopies: Record<ManageLocale, ManageCopy> = {
       requestId: 'Request ID',
       title: 'Audit logs',
       description:
-        'Read-only sanitized events for operational review and request tracing.',
+        'Filter by exact request ID. Only the latest 100 matching events are shown. Older records may have expired.',
       refresh: 'Refresh',
       severityLabels: {
         debug: 'Debug',

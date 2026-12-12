@@ -103,6 +103,7 @@ export function LoginPage() {
     () => new Map(methods.map((method) => [method.id, method])),
     [methods]
   )
+  const googleMethod = methodById.get('google')
 
   const finishLogin = async () => {
     toast.success('登录成功')
@@ -198,13 +199,7 @@ export function LoginPage() {
   }
 
   return (
-    <AuthPageShell
-      eyebrow="Sun World Account"
-      headline="登录是可选的，体验会继续"
-      description="无需账号也能浏览与使用 AIGC；登录后可同步对话、角色、Skills 与 MCP 配置。"
-      formTitle="欢迎回来"
-      formDescription="选择适合你的登录方式，或直接以访客身份继续。"
-    >
+    <AuthPageShell formTitle="登录">
       <Tabs value={mode} onValueChange={selectMode} className="auth-login-tabs">
         <TabsList className="auth-tabs-list" aria-label="登录方式">
           <TabsTrigger value="password">密码登录</TabsTrigger>
@@ -318,10 +313,13 @@ export function LoginPage() {
           type="button"
           variant="ghost"
           className="auth-google-provider-button"
-          disabled={!methodById.get('google')?.enabled || oauthLoading !== null}
+          disabled={!googleMethod?.enabled || oauthLoading !== null}
           aria-label="使用 Google 登录"
+          aria-describedby={
+            googleMethod?.enabled ? 'google-login-account-hint' : undefined
+          }
           aria-busy={oauthLoading === 'google'}
-          title={methodById.get('google')?.reason || undefined}
+          title={googleMethod?.reason || undefined}
           onClick={() => startOAuth('google')}
         >
           <img
@@ -333,10 +331,14 @@ export function LoginPage() {
             height={40}
           />
         </Button>
-        <p className="auth-google-account-note">
-          已有 Sun World 账号？请先用原方式登录，再到个人中心连接
-          Google；不会按同名邮箱自动合并。
-        </p>
+        {googleMethod?.enabled && (
+          <p
+            id="google-login-account-hint"
+            className="auth-google-account-note"
+          >
+            已有账号？请先用原方式登录，再到个人中心连接 Google。
+          </p>
+        )}
         {(['qq', 'wechat'] as const).map((provider) => {
           const method = methodById.get(provider)
           const brand = provider === 'qq' ? 'QQ' : '微'
@@ -363,10 +365,6 @@ export function LoginPage() {
         })}
       </div>
 
-      <p className="auth-privacy-note">
-        只有登录方明确验证过的手机号，才会用于安全关联已有账户；不会按昵称或未验证资料自动合并。
-        <Link to="/privacy">隐私政策</Link>
-      </p>
       <Button
         type="button"
         variant="secondary"
@@ -375,9 +373,19 @@ export function LoginPage() {
       >
         暂不登录，继续使用
       </Button>
-      <p className="auth-link">
-        还没有密码账号？ <Link to="/register">注册</Link>
-      </p>
+      <nav className="auth-link auth-link--inline" aria-label="账号与隐私">
+        <Link to="/register">注册账号</Link>
+        <Link
+          to={
+            returnTo === '/'
+              ? '/forgot-password'
+              : `/forgot-password?return_to=${encodeURIComponent(returnTo)}`
+          }
+        >
+          忘记密码
+        </Link>
+        <Link to="/privacy">隐私政策</Link>
+      </nav>
     </AuthPageShell>
   )
 }

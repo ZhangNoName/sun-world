@@ -20,9 +20,11 @@ COPY packages/ui/package.json ./packages/ui/package.json
 RUN pnpm install --frozen-lockfile
 COPY . .
 ARG VITE_BASE_URL=
+ARG SUN_WORLD_SSG_API_BASE_URL=
 ARG VITE_TELEMETRY_ENDPOINT=
 ENV VITE_BASE_URL=$VITE_BASE_URL
 ENV VITE_TELEMETRY_ENDPOINT=$VITE_TELEMETRY_ENDPOINT
+ENV SUN_WORLD_SSG_API_BASE_URL=$SUN_WORLD_SSG_API_BASE_URL
 RUN pnpm build
 # RUN pnpm build:blog
 
@@ -30,6 +32,10 @@ RUN pnpm build
 # 使用 Nginx 运行应用
 FROM nginx:alpine
 COPY --from=0 /app/apps/web/dist /usr/share/nginx/html
-COPY deploy/frontend/nginx.conf /etc/nginx/conf.d/default.conf
+COPY deploy/frontend/nginx.conf /etc/nginx/templates/default.conf.template
+COPY deploy/frontend/15-blog-api.envsh /docker-entrypoint.d/15-blog-api.envsh
+COPY deploy/frontend/blog-api-base.pattern /docker-entrypoint.d/blog-api-base.pattern
+ARG VITE_BASE_URL
+ENV BLOG_BROWSER_API_BASE=$VITE_BASE_URL
 EXPOSE 80
 CMD ["nginx", "-g", "daemon off;"]

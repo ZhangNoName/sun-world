@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { SwButton as Button } from '@sun-world/ui/sw-button'
 import {
   Dialog,
@@ -10,6 +10,7 @@ import {
 } from '@sun-world/base-ui/dialog'
 import { SunIcon } from '@sun-world/icons/react'
 import { SwInput } from '@sun-world/ui/sw-input'
+import { CheckboxField } from '@sun-world/ui/form-controls'
 import { SwSelect } from '@sun-world/ui/sw-select'
 
 import type {
@@ -21,10 +22,12 @@ import type {
 export function AiProviderSettings({
   providers,
   profiles,
+  notice,
   onSave,
 }: {
   providers: AiUiProvider[]
   profiles: AiUiProviderProfile[]
+  notice?: ReactNode
   onSave?: (draft: AiProviderDraft) => void | Promise<void>
 }) {
   const [open, setOpen] = useState(false)
@@ -33,6 +36,7 @@ export function AiProviderSettings({
   const [baseUrl, setBaseUrl] = useState('')
   const [model, setModel] = useState('')
   const [apiKey, setApiKey] = useState('')
+  const [supportsImages, setSupportsImages] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
 
@@ -49,6 +53,7 @@ export function AiProviderSettings({
     setName(defaultProvider?.name ?? '')
     setBaseUrl(defaultProvider?.defaultBaseUrl ?? '')
     setModel(defaultProvider?.defaultModel ?? '')
+    setSupportsImages(defaultProvider?.supportsImages === true)
   }, [providers])
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
@@ -68,6 +73,7 @@ export function AiProviderSettings({
         model: model.trim(),
         apiKey: apiKey || undefined,
         isDefault: true,
+        ...(supportsImages && { supportsImages }),
       })
       setApiKey('')
       setOpen(false)
@@ -87,6 +93,7 @@ export function AiProviderSettings({
     setName(selected.name)
     setBaseUrl(selected.defaultBaseUrl ?? '')
     setModel(selected.defaultModel ?? '')
+    setSupportsImages(selected.supportsImages === true)
   }
 
   return (
@@ -102,6 +109,7 @@ export function AiProviderSettings({
             API Key 只在保存时发送，页面不会读取或缓存已有密钥。
           </DialogDescription>
         </DialogHeader>
+        {notice}
         {profiles.length ? (
           <section className="sw-ai-profile-list" aria-label="已保存模型配置">
             {profiles.map((profile) => (
@@ -143,7 +151,10 @@ export function AiProviderSettings({
             <SwInput
               label="Base URL"
               value={baseUrl}
-              onValueChange={setBaseUrl}
+              onValueChange={(value) => {
+                setBaseUrl(value)
+                setSupportsImages(false)
+              }}
               type="url"
               required
               disabled={isSaving}
@@ -151,8 +162,17 @@ export function AiProviderSettings({
             <SwInput
               label="模型"
               value={model}
-              onValueChange={setModel}
+              onValueChange={(value) => {
+                setModel(value)
+                setSupportsImages(false)
+              }}
               required
+              disabled={isSaving}
+            />
+            <CheckboxField
+              label="此模型支持图片输入"
+              checked={supportsImages}
+              onCheckedChange={setSupportsImages}
               disabled={isSaving}
             />
             <SwInput

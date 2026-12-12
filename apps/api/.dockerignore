@@ -9,6 +9,7 @@ __pycache__
 logs
 uploads
 runtime
+data/audit-logs/
 src/conf/local.override.yml
 src/conf/local.override.yaml
 *.env

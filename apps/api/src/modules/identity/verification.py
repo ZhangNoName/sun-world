@@ -60,13 +60,13 @@ class EmailVerificationDelivery:
     def __init__(self, settings: SmtpSettings):
         self.settings = settings
 
-    def _send(self, target: str, code: str) -> None:
+    def _send(self, target: str, code: str, action: str = "登录") -> None:
         message = EmailMessage()
-        message["Subject"] = "Sun World 登录验证码"
+        message["Subject"] = f"Sun World {action}验证码"
         message["From"] = self.settings.sender
         message["To"] = target
         message.set_content(
-            f"你的 Sun World 登录验证码是 {code}。验证码 5 分钟内有效，"
+            f"你的 Sun World {action}验证码是 {code}。验证码 5 分钟内有效，"
             "请勿向任何人透露。若非本人操作，请忽略此邮件。"
         )
         with smtplib.SMTP(
@@ -82,9 +82,9 @@ class EmailVerificationDelivery:
                 client.login(self.settings.username, self.settings.password)
             client.send_message(message)
 
-    async def deliver(self, target: str, code: str) -> None:
+    async def deliver(self, target: str, code: str, *, action: str = "登录") -> None:
         try:
-            await asyncio.to_thread(self._send, target, code)
+            await asyncio.to_thread(self._send, target, code, action)
         except (OSError, smtplib.SMTPException) as exc:
             raise IdentityDomainError(
                 "AUTH_VERIFICATION_DELIVERY_FAILED",
@@ -151,7 +151,7 @@ class VerificationDeliveryRegistry:
     def is_enabled(self, channel: str) -> bool:
         return channel in self._deliveries
 
-    async def deliver(self, channel: str, target: str, code: str) -> None:
+    async def deliver(self, channel: str, target: str, code: str, *, purpose: str = "login") -> None:
         delivery = self._deliveries.get(channel)
         if delivery is None:
             raise IdentityDomainError(
@@ -159,7 +159,11 @@ class VerificationDeliveryRegistry:
                 "该验证码登录方式尚未配置。",
                 status_code=503,
             )
-        await delivery.deliver(target, code)
+        if isinstance(delivery, EmailVerificationDelivery):
+            action = {"reset": "找回密码", "connect": "绑定邮箱"}.get(purpose, "登录")
+            await delivery.deliver(target, code, action=action)
+        else:
+            await delivery.deliver(target, code)
 
 
 class VerificationService:
@@ -199,13 +203,16 @@ class VerificationService:
         purpose: str = "login",
         target_user_id: int | None = None,
         session_id: str | None = None,
+        reset_lookup: Callable[[str], str | None] | None = None,
     ) -> VerificationChallenge:
         normalized = normalize_contact(channel, target)
-        if purpose not in {"login", "connect"} or (
+        if purpose not in {"login", "connect", "reset"} or (
+            purpose == "reset" and (channel != "email" or reset_lookup is None)
+        ) or (
             purpose == "connect"
             and ((target_user_id or 0) <= 0 or not session_id)
         ) or (
-            purpose == "login"
+            purpose in {"login", "reset"}
             and (target_user_id is not None or session_id is not None)
         ):
             raise IdentityDomainError(
@@ -273,27 +280,25 @@ class VerificationService:
                 "请求过于频繁，请稍后再试。",
                 status_code=429,
             )
-        code = self._code_factory()
-        payload = json.dumps(
-            {
-                "channel": channel,
-                "target": normalized,
-                "digest": self._digest(challenge_id, code),
-                "purpose": purpose,
-                "target_user_id": target_user_id,
-                "session_id": session_id,
-            },
-            ensure_ascii=True,
-            separators=(",", ":"),
-        )
         try:
-            await asyncio.to_thread(
-                self.redis.setex,
-                f"auth:verify:challenge:{challenge_id}",
-                CHALLENGE_TTL_SECONDS,
-                payload,
-            )
-            await self.deliveries.deliver(channel, normalized, code)
+            version = None
+            if purpose == "reset":
+                version = await asyncio.to_thread(reset_lookup, normalized)
+            # Unbound and inactive accounts get the same response and request limits.
+            if purpose != "reset" or version:
+                code = self._code_factory()
+                payload = json.dumps(
+                    {
+                        "channel": channel, "target": normalized, "digest": self._digest(challenge_id, code),
+                        "purpose": purpose, "target_user_id": target_user_id, "session_id": session_id,
+                        "reset_version": version,
+                    },
+                    ensure_ascii=True, separators=(",", ":"),
+                )
+                await asyncio.to_thread(
+                    self.redis.setex, f"auth:verify:challenge:{challenge_id}", CHALLENGE_TTL_SECONDS, payload,
+                )
+                await self.deliveries.deliver(channel, normalized, code, purpose=purpose)
         except Exception as exc:
             try:
                 def cleanup_failed_delivery() -> None:
@@ -347,6 +352,25 @@ class VerificationService:
         target_user_id: int | None = None,
         session_id: str | None = None,
     ) -> tuple[ContactKind, str]:
+        channel, target, _ = self._consume(
+            challenge_id, code, expected_purpose=expected_purpose, target_user_id=target_user_id,
+            session_id=session_id,
+        )
+        return channel, target
+
+    def consume_password_reset(self, challenge_id: str, code: str) -> tuple[str, str]:
+        _, email, version = self._consume(challenge_id, code, expected_purpose="reset")
+        return email, version
+
+    def _consume(
+        self,
+        challenge_id: str,
+        code: str,
+        *,
+        expected_purpose: str = "login",
+        target_user_id: int | None = None,
+        session_id: str | None = None,
+    ) -> tuple[ContactKind, str, str]:
         raw = self.redis.getdel(f"auth:verify:challenge:{challenge_id}")
         if not raw:
             raise IdentityDomainError(
@@ -367,7 +391,12 @@ class VerificationService:
                 status_code=401,
             ) from exc
         purpose_matches = purpose == expected_purpose
+        version = payload.get("reset_version")
         binding_matches = (
+            expected_purpose == "reset" and channel == "email"
+            and isinstance(version, str) and len(version) == 64
+            and payload.get("target_user_id") is None and payload.get("session_id") is None
+        ) or (
             expected_purpose == "login"
             and payload.get("target_user_id") is None
             and payload.get("session_id") is None
@@ -390,4 +419,4 @@ class VerificationService:
                 "验证码无效或已过期，请重新获取。",
                 status_code=401,
             )
-        return channel, str(target)
+        return channel, str(target), version or ""

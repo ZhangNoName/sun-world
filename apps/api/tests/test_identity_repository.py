@@ -37,8 +37,8 @@ class ScriptedUnitOfWork:
             kind, value = params
             return self.contacts.get((kind, value))
         if "id AS user_id" in sql and "FROM users" in sql:
-            if "LOWER(email)" in sql:
-                return self.legacy_contacts.get(("email", params[0]))
+            if "LOWER(" in sql:
+                raise AssertionError("A single row cannot establish legacy email ownership")
             return (
                 self.legacy_contacts.get(("phone", params[0]))
                 or self.legacy_contacts.get(("phone", params[1]))
@@ -67,6 +67,9 @@ class ScriptedUnitOfWork:
         self.calls.append(("fetch_all", sql, params))
         if "FROM auth_identities" in sql:
             return self.identity_rows or []
+        if "FROM users" in sql and "LOWER(" in sql:
+            found = self.legacy_contacts.get(("email", params[0]), [])
+            return found if isinstance(found, list) else [found]
         return []
 
     def commit(self):
@@ -365,7 +368,8 @@ class IdentityRepositoryTests(unittest.TestCase):
 
         email = "person@example.com"
         uow = ScriptedUnitOfWork(
-            contacts={("email", email): {"id": "contact-2", "user_id": 9, "status": 1}}
+            contacts={("email", email): {"id": "contact-2", "user_id": 9, "status": 1}},
+            legacy_contacts={("email", email): [{"user_id": 5}, {"user_id": 8}]},
         )
         repository = MySqlIdentityRepository(ScriptedDb(uow))
 
@@ -374,6 +378,80 @@ class IdentityRepositoryTests(unittest.TestCase):
         self.assertEqual(result.user_id, 9)
         self.assertEqual(result.linked_by, "verified_email")
         self.assertFalse(result.account_created)
+        self.assertFalse(any("LOWER(" in sql for _, sql, _ in uow.calls))
+
+    def test_ambiguous_legacy_email_never_selects_an_owner_or_creates_a_link(self):
+        from src.modules.identity.errors import IdentityDomainError
+        from src.modules.identity.repository import MySqlIdentityRepository
+
+        email = "shared@example.com"
+        contact = ("email", email)
+        verified = profile(email=email, email_verified=True)
+        for flow in ("otp_login", "otp_connect", "oauth_login", "oauth_connect"):
+            for owner in (501, 802):
+                with self.subTest(flow=flow, owner=owner):
+                    uow = ScriptedUnitOfWork(
+                        account={"id": owner, "status": 1},
+                        legacy_contacts={contact: [{"user_id": 501}, {"user_id": 802}]},
+                    )
+                    repository = MySqlIdentityRepository(ScriptedDb(uow))
+                    with self.assertRaises(IdentityDomainError) as raised:
+                        if flow == "otp_login":
+                            repository.resolve_verified_contact(*contact, "unused")
+                        elif flow == "otp_connect":
+                            repository.attach_verified_contact(owner, *contact, "site_otp")
+                        elif flow == "oauth_login":
+                            repository.resolve_provider_identity(verified, [contact], "unused")
+                        else:
+                            repository.attach_provider_identity(owner, verified, [contact])
+
+                    self.assertEqual(raised.exception.status_code, 409)
+                    self.assertEqual(raised.exception.code, "AUTH_CONTACT_CONFLICT")
+                    writes = [(sql, args) for op, sql, args in uow.calls if op == "execute"]
+                    self.assertEqual(len(writes), 1)
+                    sql, event = writes[0]
+                    self.assertIn("INSERT INTO auth_security_events", sql)
+                    self.assertEqual(event[1], owner if flow.endswith("connect") else None)
+                    self.assertEqual(event[4], "blocked")
+                    for private in (email, "501", "802"):
+                        self.assertNotIn(private, raised.exception.message)
+                        self.assertNotIn(private, event[5])
+                    self.assertTrue(uow.committed)
+                    lookup = next(sql for op, sql, _ in uow.calls if op == "fetch_all")
+                    self.assertIn("LIMIT 2 FOR UPDATE", lookup)
+
+    def test_existing_identity_or_verified_phone_does_not_promote_a_shared_email(self):
+        from src.modules.identity.repository import MySqlIdentityRepository
+
+        email = "shared@example.com"
+        phone = "+8613800138000"
+        for link in ("identity", "verified_phone"):
+            with self.subTest(link=link):
+                uow = ScriptedUnitOfWork(
+                    identity={"id": "identity", "user_id": 5, "status": 1}
+                    if link == "identity" else None,
+                    contacts={("phone", phone): {"id": "phone", "user_id": 5, "status": 1}},
+                    legacy_contacts={("email", email): [{"user_id": 5}, {"user_id": 8}]},
+                )
+                repository = MySqlIdentityRepository(ScriptedDb(uow))
+                result = repository.resolve_provider_identity(
+                    profile(email=email, email_verified=True, phone=phone, phone_verified=True),
+                    [("phone", phone), ("email", email)],
+                    "unused",
+                )
+                self.assertEqual((result.linked_by, result.user_id), (link, 5))
+                self.assertNotIn(("email", email), uow.contacts)
+                self.assertTrue(uow.committed)
+
+    def test_sole_legacy_email_owner_can_still_verify_and_connect(self):
+        from src.modules.identity.repository import MySqlIdentityRepository
+
+        email = "owner@example.com"
+        uow = ScriptedUnitOfWork(legacy_contacts={("email", email): {"user_id": 5}})
+        repository = MySqlIdentityRepository(ScriptedDb(uow))
+        repository.attach_verified_contact(5, "email", email, "site_otp")
+        self.assertEqual(uow.contacts[("email", email)]["user_id"], 5)
+        self.assertTrue(uow.committed)
 
     def test_disabled_contact_owner_is_never_reactivated_or_replaced(self):
         from src.modules.identity.errors import IdentityDomainError

@@ -57,7 +57,11 @@ class QQOutboundPreflightTests(unittest.TestCase):
         stdout = io.StringIO()
         stderr = io.StringIO()
         with (
-            patch.dict(os.environ, self._qq_only_environment(), clear=True),
+            patch.dict(
+                os.environ,
+                self._qq_only_environment(AUTH_PUBLIC_WEB_ORIGIN="https://blog.sunworld.site"),
+                clear=True,
+            ),
             patch.object(preflight, "_oauth_http_client", side_effect=client_factory),
             contextlib.redirect_stdout(stdout),
             contextlib.redirect_stderr(stderr),
@@ -214,6 +218,12 @@ class QQOutboundPreflightTests(unittest.TestCase):
                 for value in credential_set.values():
                     self.assertNotIn(value, stderr.getvalue())
 
+    def test_preflight_rejects_the_stars_homepage_as_login_destination(self):
+        from src.modules.identity import qq_outbound_preflight as preflight
+
+        with patch.dict(os.environ, {"AUTH_PUBLIC_WEB_ORIGIN": "https://sunworld.site"}, clear=True):
+            self.assertFalse(preflight._public_origins_are_production_safe())
+
     def test_preflight_fails_before_network_for_wrong_public_origin(self):
         from src.modules.identity import qq_outbound_preflight as preflight
 
@@ -224,7 +234,7 @@ class QQOutboundPreflightTests(unittest.TestCase):
                 os.environ,
                 self._qq_only_environment(
                     AUTH_PUBLIC_API_ORIGIN="https://wrong.example",
-                    AUTH_PUBLIC_WEB_ORIGIN="https://sunworld.site",
+                    AUTH_PUBLIC_WEB_ORIGIN="https://blog.sunworld.site",
                 ),
                 clear=True,
             ),

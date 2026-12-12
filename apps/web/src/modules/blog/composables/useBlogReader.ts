@@ -3,12 +3,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useReducedMotion } from '@/shared/design'
 import { canonicalUrl } from '@/shared/seo'
 import { formatDate } from '@/util/function'
+import { articleLength } from '../article-length'
 import { fetchBlogById } from '../api'
+import { getBlogErrorMessage } from '../errors'
 import type { BlogDetail, MarkdownHeadingItem } from '../types'
 
 const emptyBlog = {
   author: '',
   abstract: '',
+  revision: 0,
   byte_num: 0,
   category: null,
   comment_num: 0,
@@ -27,8 +30,15 @@ export function useBlogReader(id: string) {
   const prefersReducedMotion = useReducedMotion()
   const [catalog, setCatalog] = useState<MarkdownHeadingItem[]>([])
   const [activeHeadingId, setActiveHeadingId] = useState('')
-  const [loading, setLoading] = useState(false)
-  const [blogInfo, setBlogInfo] = useState<BlogDetail>(emptyBlog)
+  const [result, setResult] = useState<{
+    id: string
+    article?: BlogDetail
+    error?: string
+  } | null>(null)
+  const current = result?.id === id ? result : null
+  const blogInfo = current?.article ?? emptyBlog
+  const error = id ? current?.error : '文章链接缺少 ID。'
+  const loading = Boolean(id) && current === null
   const articleCanonical = canonicalUrl(
     id ? `/blog/${encodeURIComponent(id)}` : '/blog'
   )
@@ -36,16 +46,15 @@ export function useBlogReader(id: string) {
     blogInfo.abstract || blogInfo.title || '浏览 Sun World 的技术博客文章。'
 
   const loadBlog = useCallback(async () => {
-    if (!id) throw new Error('UNSPECIFIED_BLOG_ID')
+    if (!id) return
     const currentId = ++requestId.current
-    setLoading(true)
+    setResult(null)
     try {
       const next = await fetchBlogById(id)
-      if (currentId === requestId.current) setBlogInfo(next)
+      if (currentId === requestId.current) setResult({ id, article: next })
     } catch (error) {
-      if (currentId === requestId.current) throw error
-    } finally {
-      if (currentId === requestId.current) setLoading(false)
+      if (currentId === requestId.current)
+        setResult({ id, error: getBlogErrorMessage(error) })
     }
   }, [id])
 
@@ -53,7 +62,7 @@ export function useBlogReader(id: string) {
     () => () => {
       requestId.current += 1
     },
-    []
+    [id]
   )
 
   const scrollToHeading = useCallback(
@@ -71,10 +80,30 @@ export function useBlogReader(id: string) {
           88,
         behavior: prefersReducedMotion ? 'auto' : 'smooth',
       })
+      window.history.replaceState(
+        window.history.state,
+        '',
+        `#${encodeURIComponent(headingId)}`
+      )
       setActiveHeadingId(headingId)
     },
     [prefersReducedMotion]
   )
+
+  useEffect(() => {
+    if (!catalog.length) return
+    const followHash = () => {
+      try {
+        const headingId = decodeURIComponent(window.location.hash.slice(1))
+        if (headingId) scrollToHeading(headingId)
+      } catch {
+        // Ignore malformed URL fragments without interrupting article rendering.
+      }
+    }
+    followHash()
+    window.addEventListener('hashchange', followHash)
+    return () => window.removeEventListener('hashchange', followHash)
+  }, [catalog, scrollToHeading])
 
   useEffect(() => {
     const root = document.querySelector<HTMLElement>('.app-container')
@@ -87,12 +116,14 @@ export function useBlogReader(id: string) {
           'h1,h2,h3,h4,h5,h6'
         ) ?? []
       )
-      const nextHeadingId =
-        headings
-          .filter((heading) => heading.getBoundingClientRect().top <= 96)
-          .at(-1)?.id ??
-        headings[0]?.id ??
-        ''
+      const maxScrollTop = root.scrollHeight - root.clientHeight
+      const atEnd = maxScrollTop > 0 && root.scrollTop >= maxScrollTop - 1
+      const activeHeading = atEnd
+        ? headings.at(-1)
+        : headings
+            .filter((heading) => heading.getBoundingClientRect().top <= 96)
+            .at(-1)
+      const nextHeadingId = activeHeading?.id ?? headings[0]?.id ?? ''
       setActiveHeadingId((current) =>
         current === nextHeadingId ? current : nextHeadingId
       )
@@ -116,11 +147,12 @@ export function useBlogReader(id: string) {
       activeHeadingId,
       loading,
       blogInfo,
+      error,
       articleCanonical,
       articleDescription,
       publishedAt: blogInfo.created_at ? formatDate(blogInfo.created_at) : '-',
       commentCount: blogInfo.comment_num ?? 0,
-      wordCount: Number(blogInfo.byte_num ?? blogInfo.content.length),
+      wordCount: blogInfo.byte_num || articleLength(blogInfo.content),
       handlePreviewCatalog: setCatalog,
       scrollToHeading,
       loadBlog,
@@ -130,6 +162,7 @@ export function useBlogReader(id: string) {
       articleCanonical,
       articleDescription,
       blogInfo,
+      error,
       catalog,
       loadBlog,
       loading,

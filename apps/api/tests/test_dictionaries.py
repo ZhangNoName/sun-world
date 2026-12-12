@@ -1,6 +1,7 @@
 import sys
 import unittest
 from pathlib import Path
+from unittest.mock import Mock
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -60,6 +61,58 @@ class DictionaryDomainTests(unittest.IsolatedAsyncioTestCase):
             await service.delete_type(dictionary.id)
 
         self.assertEqual(context.exception.code, "DICTIONARY_TYPE_NOT_EMPTY")
+
+    async def test_mysql_updates_distinguish_existing_rows_from_missing_records(self):
+        from src.modules.dictionaries.errors import DictionaryDomainError
+        from src.modules.dictionaries.repository import MySqlDictionaryRepository
+        from src.modules.dictionaries.schemas import DictionaryItemInput, DictionaryTypeInput
+
+        db = Mock()
+        repo = MySqlDictionaryRepository(db)
+        kind = DictionaryTypeInput(code="status", name="Status")
+        item = DictionaryItemInput(value="active", label="Active")
+        for affected in (0, 1):
+            db.execute.return_value = affected
+            db.fetch_one.side_effect = [
+                {"id": 1, **kind.model_dump()}, {"id": 1},
+                {"id": 2, "dictionary_type_id": 1, **item.model_dump()},
+            ]
+            self.assertEqual((await repo.update_type(1, kind)).id, 1)
+            self.assertEqual((await repo.update_item(1, 2, item)).id, 2)
+            self.assertEqual(db.fetch_one.call_args.args[1], (2, 1))
+
+        db.execute.return_value = 0
+        db.fetch_one.side_effect = [None, {"id": 1}, None]
+        with self.assertRaises(DictionaryDomainError) as missing_type:
+            await repo.update_type(1, kind)
+        self.assertEqual(missing_type.exception.status_code, 404)
+        with self.assertRaises(DictionaryDomainError) as missing_item:
+            await repo.update_item(1, 2, item)
+        self.assertEqual(missing_item.exception.status_code, 404)
+
+    async def test_concurrent_parent_deletion_and_item_creation_use_foreign_key_outcomes(self):
+        from pymysql import IntegrityError
+        from src.modules.dictionaries.errors import DictionaryDomainError
+        from src.modules.dictionaries.repository import MySqlDictionaryRepository
+        from src.modules.dictionaries.schemas import DictionaryItemInput
+
+        db = Mock()
+        repo = MySqlDictionaryRepository(db)
+        item = DictionaryItemInput(value="open", label="Open")
+        for code, operation, expected, status in (
+            (1451, lambda: repo.delete_type(1), "DICTIONARY_TYPE_NOT_EMPTY", 409),
+            (1452, lambda: repo.create_item(1, item), "DICTIONARY_TYPE_NOT_FOUND", 404),
+            (1062, lambda: repo.create_item(1, item), "DICTIONARY_ITEM_ALREADY_EXISTS", 409),
+        ):
+            db.execute.side_effect = IntegrityError(code, "constraint")
+            with self.assertRaises(DictionaryDomainError) as caught:
+                await operation()
+            self.assertEqual((caught.exception.code, caught.exception.status_code), (expected, status))
+        db.execute.side_effect = None
+        db.execute.return_value = 0
+        with self.assertRaises(DictionaryDomainError) as missing:
+            await repo.delete_type(1)
+        self.assertEqual(missing.exception.status_code, 404)
 
     def test_schema_defines_dictionary_foreign_key_and_unique_index(self):
         from src.database.mysql.schema_migration import MYSQL_SCHEMA, build_create_table_sql

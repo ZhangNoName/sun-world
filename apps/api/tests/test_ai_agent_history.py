@@ -34,6 +34,7 @@ class SqliteHistoryDatabase:
         self.connection.executescript('''
             CREATE TABLE ai_conversations(
               id TEXT PRIMARY KEY COLLATE NOCASE, user_id INTEGER NOT NULL, title TEXT NOT NULL,
+              history_revision INTEGER NOT NULL DEFAULT 0, is_archived INTEGER NOT NULL DEFAULT 0,
               is_deleted INTEGER NOT NULL DEFAULT 0, created_at TEXT DEFAULT CURRENT_TIMESTAMP,
               updated_at TEXT DEFAULT CURRENT_TIMESTAMP);
             CREATE TABLE ai_messages(
@@ -41,6 +42,8 @@ class SqliteHistoryDatabase:
               blocks TEXT NOT NULL, sequence INTEGER NOT NULL, status TEXT NOT NULL,
               parent_message_id TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP,
               updated_at TEXT DEFAULT CURRENT_TIMESTAMP, UNIQUE(conversation_id,sequence));
+            CREATE TABLE ai_message_attachments(message_id TEXT, ordinal INTEGER, filename TEXT, media_type TEXT,
+              size INTEGER, destination TEXT, content BLOB, PRIMARY KEY(message_id,ordinal));
             CREATE TABLE ai_message_feedback(message_id TEXT, user_id INTEGER, value TEXT,
               updated_at TEXT DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(message_id,user_id));
             CREATE TABLE test_run_journal(id INTEGER PRIMARY KEY);
@@ -66,7 +69,7 @@ class SqliteHistoryDatabase:
     def fetch_all(self, statement, parameters=()):
         return [dict(row) for row in self.query(statement, parameters).fetchall()]
 
-    def unit_of_work(self):
+    def unit_of_work(self, *, isolation_level=None):
         db = self
         class UnitOfWork:
             def __enter__(self):

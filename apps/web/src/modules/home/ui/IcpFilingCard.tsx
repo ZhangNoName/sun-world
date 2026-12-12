@@ -12,10 +12,6 @@ export function IcpFilingCard({ className = '' }: { className?: string }) {
           豫ICP备2024081960号
         </a>
       </nav>
-      <p className="icp-card__google-disclosure">
-        Google 登录仅使用姓名、头像、已验证邮箱和账号标识来创建或登录 Sun World
-        账号，不用于广告或 AI 训练。
-      </p>
     </section>
   )
 }

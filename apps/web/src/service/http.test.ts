@@ -4,6 +4,7 @@ const harness = vi.hoisted(() => ({
   requestUse: vi.fn(),
   responseUse: vi.fn(),
   serviceRequest: vi.fn(),
+  post: vi.fn(),
   refreshSession: vi.fn(),
   hasUser: true,
   status: 'authenticated' as
@@ -13,8 +14,9 @@ const harness = vi.hoisted(() => ({
     | 'unknown',
 }))
 
-vi.mock('axios', () => ({
+vi.mock('axios', async (importOriginal) => ({
   default: {
+    ...(await importOriginal<typeof import('axios')>()).default,
     create: vi.fn(() => ({
       interceptors: {
         request: { use: harness.requestUse },
@@ -22,7 +24,7 @@ vi.mock('axios', () => ({
       },
       request: harness.serviceRequest,
       get: vi.fn(),
-      post: vi.fn(),
+      post: harness.post,
       put: vi.fn(),
       patch: vi.fn(),
       delete: vi.fn(),
@@ -69,6 +71,35 @@ describe('HTTP auth recovery', () => {
     vi.resetModules()
   })
 
+  it('preserves the file object and delegates the multipart boundary to the browser', async () => {
+    const { request } = await import('./http')
+    const form = new FormData()
+    form.append('file', new File(['sample'], 'note.png', { type: 'image/png' }))
+    const config = await harness.requestUse.mock.calls[0][0]({
+      url: '/test',
+      headers: { 'Content-Type': 'application/json' },
+      data: form,
+    })
+    expect(config.headers['Content-Type']).toBeUndefined()
+    harness.post.mockResolvedValueOnce({
+      data: 'ok',
+      status: 201,
+      headers: {},
+      config,
+    })
+    await expect(request.post('/test', form)).resolves.toBe('ok')
+    expect(harness.post.mock.calls[0][1]).toBe(form)
+  })
+
+  it('preserves a canceled request without displaying an error toast', async () => {
+    const axios = (await import('axios')).default
+    const { toast } = await import('@sun-world/ui/toast')
+    vi.mocked(toast.error).mockClear()
+    const canceled = new axios.CanceledError('canceled')
+    await expect(rejectResponse(canceled)).rejects.toBe(canceled)
+    expect(toast.error).not.toHaveBeenCalled()
+  })
+
   it('refreshes once and replays an unauthorized request', async () => {
     harness.refreshSession.mockResolvedValue(undefined)
     harness.serviceRequest.mockResolvedValue({ status: 200, data: 'ok' })
@@ -87,6 +118,25 @@ describe('HTTP auth recovery', () => {
       expect.objectContaining({ url: '/content', _authRetry: true })
     )
     expect(result).toEqual({ status: 200, data: 'ok' })
+  })
+
+  it('never retries a single-use password recovery code', async () => {
+    await expect(
+      rejectResponse({
+        response: {
+          status: 401,
+          data: { detail: { code: 'AUTH_VERIFICATION_INVALID' } },
+          headers: {},
+        },
+        config: {
+          url: '/auth/reset_password',
+          method: 'post',
+          suppressErrorToast: true,
+        },
+      })
+    ).rejects.toMatchObject({ status: 401, code: 'AUTH_VERIFICATION_INVALID' })
+    expect(harness.refreshSession).not.toHaveBeenCalled()
+    expect(harness.serviceRequest).not.toHaveBeenCalled()
   })
 
   it('does not replay an already retried request', async () => {

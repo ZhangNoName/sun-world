@@ -16,7 +16,7 @@ BLOG_MANIFEST = ModuleManifest(
     capabilities=(BLOG_READ_PUBLIC,),
     http_entries=(HttpEntry("GET", "/blogs/"), HttpEntry("GET", "/blogs/{blog_id}")),
     skills=("blog-qa@1", "blog-qa@2"),
-    data_owners=("mysql.blog", "mysql.blog_tag", "mongo.blogs"),
+    data_owners=("mysql.blog", "mysql.blog_tag", "mongo.blogs", "mongo.blog_body_versions"),
     tools=(
         ToolManifest(
             id="blog.search_public",

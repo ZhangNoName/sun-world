@@ -8,7 +8,7 @@ export class RectElement extends BaseElement {
   }
   private imageCache: HTMLImageElement | null = null
 
-  constructor(params: Omit<EleCreateAttrs, 'type'>) {
+  constructor(params: Omit<EleCreateAttrs, 'type'>, preloadImage = true) {
     super({
       ...params,
       type: ElementType.Rect,
@@ -21,7 +21,11 @@ export class RectElement extends BaseElement {
       this.attrs.fill = params.fill
 
       // 如果是图片类型，预加载图片
-      if (params.fill.type === FillType.Image && params.fill.imageUrl) {
+      if (
+        preloadImage &&
+        params.fill.type === FillType.Image &&
+        params.fill.imageUrl
+      ) {
         this.loadImage(params.fill.imageUrl)
       }
     }

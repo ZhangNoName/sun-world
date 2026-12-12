@@ -52,7 +52,12 @@ def main():
     spec.loader.exec_module(module)
     app = module.build_schema_app()
     verify_admin_policy(app.routes)
-    print("Admin policy baseline matches 40 guarded HTTP operations and 9 recent-authentication writes; 9 transactional-audit writes; 9 management-service writes; 1 read-only capability projection (schema-only).")
+    from src.core.auth.admin_shadow import ADMIN_OPERATIONS
+    from src.core.auth.recent import ADMIN_STEP_UP_OPERATIONS
+    count = len(ADMIN_STEP_UP_OPERATIONS)
+    print(f"Admin policy baseline matches {len(ADMIN_OPERATIONS)} guarded HTTP operations and "
+          f"{count} recent-authentication writes; {count} transactional-audit writes; "
+          f"{count} management-service writes; 1 read-only capability projection (schema-only).")
 
 
 def verify_admin_guards(routes):

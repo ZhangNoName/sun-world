@@ -1,4 +1,5 @@
 import { feishuAdapter } from './platforms/feishu/index.mjs'
+import { metaphysicsAdapter } from './platforms/metaphysics/index.mjs'
 import { zhihuAdapter } from './platforms/zhihu/index.mjs'
 import { createIntegrationAdapterRegistry } from './registry.mjs'
 
@@ -9,4 +10,5 @@ export function registerIntegrationAdapter(adapter) {
 }
 
 registerIntegrationAdapter(feishuAdapter)
+registerIntegrationAdapter(metaphysicsAdapter)
 registerIntegrationAdapter(zhihuAdapter)

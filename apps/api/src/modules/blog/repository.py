@@ -1,8 +1,9 @@
 """Legacy MySQL/Mongo read adapter; no writes and no view increments."""
+import re
+from datetime import datetime
 from typing import Any, Dict, Optional
 
-from loguru import logger
-from src.type.blog_type import BlogBase, BlogDetail
+from src.type.blog_type import BlogBase, BlogDetail, RecentPublication, RecentPublications
 
 
 BLOG_LIST_SORT_COLUMNS = {
@@ -24,18 +25,10 @@ def _normalize_keyword(keyword: Optional[str]) -> str:
     return (keyword or "").strip()
 
 
-def build_blog_list_query(
-    page: int,
-    page_size: int,
-    keyword: Optional[str] = None,
-    sort_by: Optional[str] = None,
-    sort_order: Optional[str] = None,
-) -> tuple[str, list[Any]]:
-    safe_page = max(page, 1)
-    safe_page_size = max(min(page_size, 100), 1)
-    skip = (safe_page - 1) * safe_page_size
+def _list_filters(keyword: str | None, category_id: int | None, tag_id: int | None, *, archived=False) -> tuple[str, list[Any]]:
     params: list[Any] = []
-    where_clauses = ["COALESCE(is_deleted, 0) = 0"]
+    where_clauses = (["is_deleted = 1", "archived_at IS NOT NULL"] if archived
+                     else ["COALESCE(is_deleted, 0) = 0"])
 
     normalized_keyword = _normalize_keyword(keyword)
     if normalized_keyword:
@@ -43,9 +36,31 @@ def build_blog_list_query(
         like_keyword = f"%{normalized_keyword}%"
         params.extend([like_keyword, like_keyword])
 
+    if category_id is not None:
+        where_clauses.append("category = %s")
+        params.append(category_id)
+    if tag_id is not None:
+        # Filter articles before pagination, retaining all tags on each matched card.
+        where_clauses.append("EXISTS (SELECT 1 FROM blog_tag f WHERE f.blog_id = blog.id AND f.tag_id = %s)")
+        params.append(tag_id)
+    return " AND ".join(where_clauses), params
+
+
+def build_blog_list_query(
+    page: int,
+    page_size: int,
+    keyword: Optional[str] = None,
+    sort_by: Optional[str] = None,
+    sort_order: Optional[str] = None,
+    category_id: int | None = None,
+    tag_id: int | None = None,
+) -> tuple[str, list[Any]]:
+    safe_page = max(page, 1)
+    safe_page_size = max(min(page_size, 100), 1)
+    skip = (safe_page - 1) * safe_page_size
+    where_sql, params = _list_filters(keyword, category_id, tag_id)
     order_column = _normalize_sort_by(sort_by)
     order_direction = _normalize_sort_order(sort_order)
-    where_sql = " AND ".join(where_clauses)
     sql = f"""
         SELECT *
         FROM blog
@@ -57,19 +72,11 @@ def build_blog_list_query(
     return sql, params
 
 
-def build_blog_list_count_query(keyword: Optional[str] = None) -> tuple[str, list[Any]]:
-    params: list[Any] = []
-    where_clauses = ["COALESCE(is_deleted, 0) = 0"]
-
-    normalized_keyword = _normalize_keyword(keyword)
-    if normalized_keyword:
-        where_clauses.append("(title LIKE %s OR abstract LIKE %s)")
-        like_keyword = f"%{normalized_keyword}%"
-        params.extend([like_keyword, like_keyword])
-
-    where_sql = " AND ".join(where_clauses)
+def build_blog_list_count_query(
+    keyword: Optional[str] = None, category_id: int | None = None, tag_id: int | None = None,
+) -> tuple[str, list[Any]]:
+    where_sql, params = _list_filters(keyword, category_id, tag_id)
     return f"SELECT COUNT(*) AS count FROM blog WHERE {where_sql}", params
-
 
 
 class BlogPublicRepository:
@@ -77,125 +84,150 @@ class BlogPublicRepository:
         self.db = metadata_db
         self.contentDB = content_db
 
-    def content_ids(self, article_ids: list[int]) -> set[int]:
-        if not article_ids:
+    def _existing_bodies(self, collection, key, values):
+        if not values:
             return set()
-        # Projection avoids loading entire article bodies during search/listing.
         self.contentDB._maybe_reconnect()
-        rows = self.contentDB.db["blogs"].find(
-            {"blogId": {"$in": article_ids}, "content": {"$type": "string"}},
-            {"_id": 0, "blogId": 1},
+        projection = {key: 1} if key == "_id" else {"_id": 0, key: 1}
+        rows = self.contentDB.db[collection].find(
+            {key: {"$in": values}, "content": {"$type": "string"}}, projection,
         )
-        return {row["blogId"] for row in rows}
+        return {row[key] for row in rows}
 
-    def get_blog(self, blog_id:int) -> BlogDetail:
-        """
-        获取指定ID的博客。
+    @staticmethod
+    def _with_tags(rows):
+        articles = {}
+        for row in rows:
+            if row["id"] not in articles:
+                articles[row["id"]] = {**row, "tag": []}
+            if row.get("tag_id") is not None:
+                articles[row["id"]]["tag"].append(row["tag_id"])
+        return list(articles.values())
 
-        Args:
-            blog_id (str): 博客的 ID
-
-        Returns:
-            Blog: 博客对象，如果不存在则返回 None
-        """
-        metadata = self.db.fetch_one(
-            """
-            SELECT id, title, author, abstract, category, created_at,
-                   updated_at, view_num, comment_num, byte_num
-            FROM blog
-            WHERE id = %s AND COALESCE(is_deleted, 0) = 0
-            """,
+    def get_blog(self, blog_id: int) -> BlogDetail | None:
+        rows = self.db.fetch_all(
+            "SELECT b.*, t.tag_id FROM blog b LEFT JOIN blog_tag t ON t.blog_id = b.id "
+            "WHERE b.id = %s AND COALESCE(is_deleted, 0) = 0 ORDER BY t.tag_id",
             (blog_id,),
         )
-        if not metadata:
+        if not rows:
             return None
-
-        blog_data = self.contentDB.find_one("blogs", {"blogId": blog_id})
-        logger.debug(
-            "Blog content lookup completed blog_id={} found={}",
-            blog_id,
-            bool(blog_data),
-        )
-        if blog_data and isinstance(blog_data.get("content"), str):
-            tag_rows = self.db.fetch_all(
-                "SELECT tag_id FROM blog_tag WHERE blog_id = %s",
-                (blog_id,),
-            )
-            metadata["tag"] = [row["tag_id"] for row in tag_rows]
-            metadata["content"] = blog_data.get("content", "")
-            return BlogDetail(**metadata)
+        metadata = self._with_tags(rows)[0]
+        revision = metadata.get("body_revision")
+        body = (self.contentDB.find_one("blog_body_versions", {"_id": revision})
+                if revision else self.contentDB.find_one("blogs", {"blogId": blog_id}))
+        if body and isinstance(body.get("content"), str):
+            return BlogDetail(**metadata, content=body["content"])
         return None
 
-
     def get_blog_by_page(
-        self,
-        page: int,
-        page_size: int,
-        keyword: Optional[str] = None,
-        sort_by: Optional[str] = None,
-        sort_order: Optional[str] = None,
+        self, page: int, page_size: int, keyword: Optional[str] = None,
+        sort_by: Optional[str] = None, sort_order: Optional[str] = None,
+        category_id: int | None = None, tag_id: int | None = None,
     ) -> Dict[str, Any]:
-        """
-        分页获取博客列表，并附加标签信息。
-
-        Args:
-            page (int): 页码，从1开始
-            page_size (int): 每页显示的博客数量
-
-        Returns:
-            Dict[str, Any]: 包含博客列表、总数、分页信息的字典
-        """
-
-        # 1. 查询博客数据
-        logger.debug(f'分页获取数据 {page}{page_size}')
-        query, query_params = build_blog_list_query(
-            page=page,
-            page_size=page_size,
-            keyword=keyword,
-            sort_by=sort_by,
-            sort_order=sort_order,
+        query, params = build_blog_list_query(page, page_size, keyword, sort_by, sort_order, category_id, tag_id)
+        column = _normalize_sort_by(sort_by)
+        direction = _normalize_sort_order(sort_order)
+        # LIMIT applies to articles. Tags and the body pointer come from the same SQL snapshot.
+        rows = self.db.fetch_all(
+            f"SELECT b.*, t.tag_id FROM ({query}) b LEFT JOIN blog_tag t ON t.blog_id = b.id "
+            f"ORDER BY b.{column} {direction}, b.id {direction}, t.tag_id",
+            tuple(params),
         )
-        blogs_data = self.db.fetch_all(query, tuple(query_params))
-
-        count_query, count_params = build_blog_list_count_query(keyword=keyword)
-        count_result = self.db.fetch_one(count_query, tuple(count_params))
-        total_count = int(count_result.get("count", 0)) if count_result else 0
-
-        # 获取所有博客的 ID
-        blog_ids = [blog["id"] for blog in blogs_data]
-
-        if not blog_ids:
-            return {
-                "total": total_count,
-                "page": page,
-                "page_size": page_size,
-                "list": []
-            }
-
-        # 2. 查询 blog_tag 表，获取所有博客的 tag 关联关系
-        placeholders = ", ".join(["%s"] * len(blog_ids))
-        blog_tag_query = f"""
-            SELECT blog_id, tag_id FROM blog_tag WHERE blog_id IN ({placeholders})
-        """
-
-        blog_tag_data = self.db.fetch_all(blog_tag_query, tuple(blog_ids))
-
-        # 构建 blog_id -> tag_id 列表的映射
-        blog_tag_map = {}
-        for row in blog_tag_data:
-            blog_id = row["blog_id"]
-            tag_id = row["tag_id"]
-            if blog_id not in blog_tag_map:
-                blog_tag_map[blog_id] = []
-            blog_tag_map[blog_id].append(tag_id)
-
-        for blog in blogs_data:
-            blog_id = blog["id"]
-            blog["tag"] = [tag_id for tag_id in blog_tag_map.get(blog_id, [])]  # 关联 tag
-
+        articles = self._with_tags(rows)
+        count_query, count_params = build_blog_list_count_query(keyword, category_id, tag_id)
+        count = self.db.fetch_one(count_query, tuple(count_params))
         return {
-            "total": total_count,
-            "page": page,
-            "page_size": page_size,
-            "list": [BlogBase(**blog_data) for blog_data in blogs_data]
+            "page": page, "page_size": page_size, "total": int(count["count"]) if count else 0,
+            "list": [BlogBase(**row) for row in self.visible_rows(articles)],
         }
+
+    def visible_rows(self, articles):
+        legacy = self._existing_bodies("blogs", "blogId", [
+            row["id"] for row in articles if not row.get("body_revision")
+        ])
+        revisions = self._existing_bodies("blog_body_versions", "_id", [
+            row["body_revision"] for row in articles if row.get("body_revision")
+        ])
+        return [row for row in articles if row["id"] in legacy or row.get("body_revision") in revisions]
+
+    def visible_totals(self) -> tuple[int, int]:
+        count, views, cursor = 0, 0, 0
+        while True:
+            rows = self.db.fetch_all(
+                "SELECT id, body_revision, view_num FROM blog "
+                "WHERE COALESCE(is_deleted, 0) = 0 AND id > %s ORDER BY id LIMIT 500", (cursor,),
+            )
+            visible = self.visible_rows(rows)
+            count += len(visible)
+            views += sum(row.get("view_num") or 0 for row in visible)
+            if len(rows) < 500:
+                return count, views
+            cursor = rows[-1]["id"]
+
+def list_archived(db, page: int, page_size: int, keyword: str | None, sort_by: str, sort_order: str,
+                  category_id: int | None = None, tag_id: int | None = None):
+    """Admin-only metadata. A missing body must not prevent an operator from seeing the archive."""
+    where, params = _list_filters(keyword, category_id, tag_id, archived=True)
+    column = "archived_at" if sort_by == "archived_at" else _normalize_sort_by(sort_by)
+    direction = _normalize_sort_order(sort_order)
+    rows = db.fetch_all(
+        f"SELECT b.*, t.tag_id FROM (SELECT * FROM blog WHERE {where} "
+        f"ORDER BY {column} {direction}, id {direction} LIMIT %s OFFSET %s) b "
+        "LEFT JOIN blog_tag t ON t.blog_id = b.id "
+        f"ORDER BY b.{column} {direction}, b.id {direction}, t.tag_id",
+        (*params, page_size, (page - 1) * page_size),
+    )
+    count = db.fetch_one(f"SELECT COUNT(*) AS count FROM blog WHERE {where}", tuple(params))
+    return {
+        "list": [BlogBase(**row) for row in BlogPublicRepository._with_tags(rows)],
+        "total": int(count["count"]), "page": page, "page_size": page_size,
+    }
+
+
+class InvalidPublicationCursor(ValueError):
+    pass
+
+
+def _publication_position(cursor):
+    if cursor is None:
+        return None
+    match = re.fullmatch(r"([0-9]{14}(?:[0-9]{6})?)\.([1-9][0-9]{0,9})", cursor)
+    if match:
+        try:
+            stamp = datetime.strptime(match[1], "%Y%m%d%H%M%S%f" if len(match[1]) == 20 else "%Y%m%d%H%M%S")
+            if stamp.year >= 1000 and int(match[2]) <= 2147483647:
+                return stamp, int(match[2])
+        except ValueError:
+            pass
+    raise InvalidPublicationCursor()
+
+
+def recent_publications(db, content_db, cursor=None):
+    """First publish order, not last edit. Probe only body keys, never load full articles."""
+    repo = BlogPublicRepository(db, content_db)
+    position = _publication_position(cursor)
+    items = []
+    # Bound work even when a legacy import has many missing bodies. Continue
+    # at the last examined candidate if we hit the scan limit before filling.
+    for _ in range(5):
+        seek = "AND (created_at < %s OR (created_at = %s AND id < %s)) " if position else ""
+        params = (position[0], position[0], position[1]) if position else ()
+        batch = db.fetch_all(
+            "SELECT id, title, author, created_at, body_revision FROM blog "
+            "WHERE COALESCE(is_deleted, 0) = 0 AND archived_at IS NULL "
+            + seek + "ORDER BY created_at DESC, id DESC LIMIT 21",
+            params,
+        )
+        visible = repo.visible_rows(batch[:20])
+        if len(items) + len(visible) > 5:
+            items.extend(visible[:5 - len(items)])
+            last = items[-1]
+            break
+        items.extend(visible)
+        if len(batch) <= 20:
+            return RecentPublications(items=items, next_cursor=None)
+        last = batch[19]
+        position = last["created_at"], last["id"]
+    row = RecentPublication(**last)
+    return RecentPublications(items=items, next_cursor=f"{row.created_at:%Y%m%d%H%M%S%f}.{row.id}")

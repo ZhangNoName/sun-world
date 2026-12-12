@@ -288,9 +288,9 @@ class AgentMySQLUpgradeTests(unittest.TestCase):
 
     def test_incompatible_index_uniqueness_blocks_all_pending_ddl(self):
         schema = synthetic_schema(no_agent=True)
-        schema['users']['indexes'] = [index.replace('UNIQUE KEY', 'KEY') if 'idx_users_email' in index else index
+        schema['users']['indexes'] = [index.replace('UNIQUE KEY', 'KEY') if 'idx_users_username' in index else index
                                      for index in schema['users']['indexes']]
-        self.assert_rejected_without_ddl(schema, 'idx_users_email uniqueness')
+        self.assert_rejected_without_ddl(schema, 'idx_users_username uniqueness')
 
     def test_missing_foreign_key_blocks_all_pending_ddl(self):
         schema = synthetic_schema(no_agent=True)

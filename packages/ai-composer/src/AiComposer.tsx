@@ -5,7 +5,6 @@ import {
   useMemo,
   useRef,
   useState,
-  type ChangeEvent,
   type FormEvent,
   type KeyboardEvent,
 } from 'react'
@@ -16,7 +15,8 @@ import { SwTooltip } from '@sun-world/ui/sw-tooltip'
 
 import { AiFilePicker } from './attachments/AiFilePicker'
 import { AttachmentList } from './attachments/AttachmentList'
-import { validateIncomingFiles } from './attachments/files'
+import { useAttachments } from './attachments/useAttachments'
+import { validateTextFiles } from './attachments/files'
 import { CommandPalette } from './commands/CommandPalette'
 import {
   commandQuery,
@@ -48,14 +48,18 @@ export const AiComposer = forwardRef<AiComposerHandle, AiComposerProps>(
       onModelChange,
       modelControl,
       commands = [],
+      canSubmitWithoutModel,
       onSubmit,
       onCancel,
       loading = false,
       disabled = false,
       placeholder = '消息',
+      attachmentMode,
+      files: controlledFiles,
+      onFilesChange,
       accept,
-      maxFiles = 5,
-      maxFileSize = 10 * 1024 * 1024,
+      maxFiles,
+      maxFileSize,
       speechAdapter,
     },
     ref
@@ -64,9 +68,6 @@ export const AiComposer = forwardRef<AiComposerHandle, AiComposerProps>(
     const submittingRef = useRef(false)
     const [submitting, setSubmitting] = useState(false)
     const [submissionError, setSubmissionError] = useState<string>()
-    const [files, setFiles] = useState<File[]>([])
-    const [duplicateFiles, setDuplicateFiles] = useState<string[]>([])
-    const [rejectedFiles, setRejectedFiles] = useState(0)
     const [selectedCommandId, setSelectedCommandId] = useState<string>()
     const [activeCommandIndex, setActiveCommandIndex] = useState(-1)
     const [commandPaletteDismissed, setCommandPaletteDismissed] =
@@ -82,7 +83,39 @@ export const AiComposer = forwardRef<AiComposerHandle, AiComposerProps>(
         onValueChange(appendTranscript(value, transcript)),
     })
 
-    const selectedModel = models.find((model) => model.id === modelId)
+    const attachments = useAttachments({
+      files: controlledFiles,
+      onFilesChange,
+      accept,
+      maxFiles,
+      maxFileSize,
+      attachmentMode,
+      canSubmitWithoutModel,
+      value,
+      modelId,
+      commandId: selectedCommandId,
+      disabled: disabled || loading || submitting,
+    })
+    const {
+      files,
+      duplicates,
+      rejected,
+      checking,
+      error: fileError,
+    } = attachments
+
+    const meetsModelRequirement = (
+      markdown: string,
+      commandId: string | undefined,
+      id: string
+    ) =>
+      models.some((model) => model.id === id && !model.disabled) ||
+      canSubmitWithoutModel?.(markdown, commandId) === true
+    const canUseSelection = meetsModelRequirement(
+      value,
+      selectedCommandId,
+      modelId
+    )
     const selectedCommand = commands.find(
       (command) => command.id === selectedCommandId
     )
@@ -94,8 +127,10 @@ export const AiComposer = forwardRef<AiComposerHandle, AiComposerProps>(
       Boolean(trigger) && commands.length > 0 && !commandPaletteDismissed
     const sendReady =
       value.trim().length > 0 &&
-      Boolean(selectedModel && !selectedModel.disabled) &&
-      !disabled
+      canUseSelection &&
+      !disabled &&
+      !fileError &&
+      !checking
     const primaryActionState =
       submitting || loading ? 'generating' : sendReady ? 'ready' : 'disabled'
     const canSubmit = primaryActionState === 'ready'
@@ -111,12 +146,6 @@ export const AiComposer = forwardRef<AiComposerHandle, AiComposerProps>(
 
     useEffect(resize, [value])
 
-    useEffect(() => {
-      if (!duplicateFiles.length) return
-      const timeout = window.setTimeout(() => setDuplicateFiles([]), 2500)
-      return () => window.clearTimeout(timeout)
-    }, [duplicateFiles])
-
     const submit = async (
       overrides: AiComposerSubmitOverrides = {}
     ): Promise<boolean> => {
@@ -124,25 +153,46 @@ export const AiComposer = forwardRef<AiComposerHandle, AiComposerProps>(
       if (submittingRef.current || disabled || loading) return false
       const nextMarkdown = (overrides.markdown ?? value).trim()
       const nextModelId = overrides.modelId ?? modelId
-      const nextModel = models.find((model) => model.id === nextModelId)
-      if (!nextMarkdown || !nextModel || nextModel.disabled) return false
+      const nextCommandId = overrides.commandId ?? selectedCommandId
+      const nextFiles = overrides.files ?? files
+      const payload = {
+        markdown: nextMarkdown,
+        files: nextFiles,
+        modelId: nextModelId,
+        commandId: nextCommandId,
+      }
+      const rejection = attachments.validate(payload)
+      if (rejection) {
+        if (!fileError) setSubmissionError(rejection)
+        return false
+      }
+      if (files === nextFiles && (checking || fileError)) return false
+      if (
+        !nextMarkdown ||
+        !meetsModelRequirement(nextMarkdown, nextCommandId, nextModelId)
+      )
+        return false
 
       submittingRef.current = true
       setSubmitting(true)
       setSubmissionError(undefined)
       const submittedEditor = textareaRef.current
       try {
-        const submission = onSubmit({
-          markdown: nextMarkdown,
-          files: overrides.files ?? files,
-          modelId: nextModelId,
-          commandId: overrides.commandId ?? selectedCommandId,
-        })
-        if (variant === 'chat') onValueChange('')
+        if (attachmentMode && nextFiles !== files && nextFiles.length) {
+          const error = await validateTextFiles(nextFiles)
+          if (error) {
+            setSubmissionError(error)
+            return false
+          }
+        }
+        const submission = onSubmit(payload)
+        if (variant === 'chat') {
+          onValueChange('')
+          if (onFilesChange) attachments.replace([])
+        }
         await submission
         if (variant !== 'chat') onValueChange('')
-        setFiles([])
-        setDuplicateFiles([])
+        if (variant !== 'chat' || !onFilesChange) attachments.replace([])
         setSelectedCommandId(undefined)
         return true
       } catch (error) {
@@ -151,8 +201,10 @@ export const AiComposer = forwardRef<AiComposerHandle, AiComposerProps>(
           submittedEditor &&
           textareaRef.current === submittedEditor &&
           (!submittedEditor.value || submittedEditor.value === value)
-        )
+        ) {
           onValueChange(value)
+          onFilesChange?.(files)
+        }
         setSubmissionError(
           error instanceof AiComposerSubmitError
             ? error.message
@@ -172,8 +224,7 @@ export const AiComposer = forwardRef<AiComposerHandle, AiComposerProps>(
     const reset = () => {
       speech.stop()
       setSubmissionError(undefined)
-      setFiles([])
-      setDuplicateFiles([])
+      attachments.replace([])
       setSelectedCommandId(undefined)
       setCommandPaletteDismissed(false)
       setSpeechNoticeVisible(false)
@@ -193,9 +244,14 @@ export const AiComposer = forwardRef<AiComposerHandle, AiComposerProps>(
         reset,
       }),
       [
+        attachments,
+        attachmentMode,
+        onFilesChange,
+        canSubmitWithoutModel,
         disabled,
         files,
         loading,
+        maxFiles,
         modelId,
         models,
         onCancel,
@@ -254,27 +310,19 @@ export const AiComposer = forwardRef<AiComposerHandle, AiComposerProps>(
       textareaRef.current?.focus()
     }
 
-    const addFiles = (event: ChangeEvent<HTMLInputElement>) => {
-      const result = validateIncomingFiles(files, event.target.files ?? [], {
-        accept,
-        maxFiles,
-        maxFileSize,
-      })
-      setFiles(result.accepted)
-      setDuplicateFiles([
-        ...new Set(result.duplicates.map((file) => file.name)),
-      ])
-      setRejectedFiles(result.rejectedCount)
-      event.target.value = ''
-    }
-
-    const disabledReason = disabled
-      ? '输入框已禁用'
-      : loading || submitting
-        ? '正在发送消息'
-        : !selectedModel || selectedModel.disabled
-          ? '请选择可用模型'
-          : '请输入消息'
+    const disabledReason =
+      fileError ||
+      (checking
+        ? '正在检查附件'
+        : disabled
+          ? '输入框已禁用'
+          : loading || submitting
+            ? '正在发送消息'
+            : !canUseSelection
+              ? '请选择可用模型'
+              : maxFiles === 0
+                ? '请输入消息，当前仅支持文本'
+                : '请输入消息')
     const sendButton = (
       <Button
         type="submit"
@@ -294,7 +342,8 @@ export const AiComposer = forwardRef<AiComposerHandle, AiComposerProps>(
           ? '当前浏览器不支持语音输入。'
           : undefined
     const hasFeedback =
-      Boolean(rejectedFiles) ||
+      Boolean(rejected) ||
+      attachments.restricted ||
       Boolean(speechNotice) ||
       speech.status === 'error' ||
       Boolean(submissionError)
@@ -307,12 +356,13 @@ export const AiComposer = forwardRef<AiComposerHandle, AiComposerProps>(
       !files.length &&
       !hasFeedback &&
       !speech.interimTranscript &&
-      !duplicateFiles.length
+      !duplicates.length
 
     return (
       <form
         className={`sw-ai-composer sw-ai-composer--${variant}${compact ? ' sw-ai-composer--compact' : ''}`}
         onSubmit={handleSubmit}
+        {...attachments.events}
       >
         {commandPaletteOpen ? (
           <CommandPalette
@@ -323,15 +373,12 @@ export const AiComposer = forwardRef<AiComposerHandle, AiComposerProps>(
         ) : null}
         <AttachmentList
           files={files}
-          onRemove={(index) =>
-            setFiles((items) =>
-              items.filter((_, itemIndex) => itemIndex !== index)
-            )
-          }
+          disabled={disabled || submitting || loading}
+          onRemove={attachments.remove}
         />
-        {duplicateFiles.length ? (
+        {duplicates.length ? (
           <div className="sw-ai-composer__duplicate-notice" role="status">
-            重复文件：{duplicateFiles.join('、')}
+            重复文件：{duplicates.join('、')}
           </div>
         ) : null}
         <div className="sw-ai-composer__body">
@@ -361,11 +408,29 @@ export const AiComposer = forwardRef<AiComposerHandle, AiComposerProps>(
           ) : null}
           {hasFeedback ? (
             <div className="sw-ai-composer__feedback">
-              {rejectedFiles ? (
-                <ComposerNotice tone="warning" role="status">
-                  {rejectedFiles} 个文件未添加
+              {attachments.restricted && !fileError && (
+                <ComposerNotice role="status">
+                  {checking ? (
+                    '正在检查附件…'
+                  ) : (
+                    <>
+                      {!value.trim() && '请填写文字问题。'}
+                      附件随问题发给所选模型并保存。同模型追问会引用最近 40
+                      条消息中的最后一批附件。换模型后仅传历史文字，其中可能含附件内容。
+                    </>
+                  )}
                 </ComposerNotice>
-              ) : null}
+              )}
+              {fileError && (
+                <ComposerNotice tone="error" role="alert">
+                  {fileError}
+                </ComposerNotice>
+              )}
+              {rejected && (
+                <ComposerNotice tone="warning" role="status">
+                  {rejected}
+                </ComposerNotice>
+              )}
               {speechNotice ? (
                 <ComposerNotice tone="warning" role="status">
                   {speechNotice}
@@ -385,11 +450,7 @@ export const AiComposer = forwardRef<AiComposerHandle, AiComposerProps>(
           ) : null}
           <div className="sw-ai-composer__toolbar">
             <div className="sw-ai-composer__tools sw-ai-composer__tools--start">
-              <AiFilePicker
-                accept={accept}
-                disabled={disabled || loading}
-                onChange={addFiles}
-              />
+              {attachments.picker && <AiFilePicker {...attachments.picker} />}
               {selectedCommand ? (
                 <Button
                   type="button"

@@ -1,4 +1,8 @@
 import assert from 'node:assert/strict'
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
+import { fileURLToPath } from 'node:url'
+import { decodeSseJson } from '../src/api-client.mjs'
 import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
@@ -12,10 +16,10 @@ import {
 } from '../src/integrations/adapters.mjs'
 import { listIntegrationManifests } from '../src/integrations/manifests.mjs'
 
-test('ships trusted Feishu and Zhihu manifests', () => {
+test('ships trusted Feishu, metaphysics and Zhihu manifests', () => {
   assert.deepEqual(
     listIntegrationManifests().map((item) => item.adapterId),
-    ['feishu', 'zhihu']
+    ['feishu', 'metaphysics', 'zhihu']
   )
 })
 
@@ -94,6 +98,119 @@ test('ai ask sends model_id and consumes the versioned SSE stream', async () => 
     model_id: 'qwen-public',
   })
   assert.equal(JSON.parse(output.join('')).data.text, '42')
+})
+
+test('decodes a UTF-8 CRLF stream at every byte boundary', async () => {
+  const bytes = Buffer.from('data: {"text":"回答"}\r\n\r\n')
+  for (let cut = 0; cut <= bytes.length; cut++) {
+    const events = []
+    for await (const item of decodeSseJson([
+      bytes.subarray(0, cut),
+      bytes.subarray(cut),
+    ]))
+      events.push(item)
+    assert.deepEqual(events, [{ text: '回答' }])
+  }
+})
+
+test('resumes a guest conversation from a second CLI process on the same origin only', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'sun-world-conversation-'))
+  const cookie = 'ai_guest_session=' + 'a'.repeat(43)
+  const received = []
+  const listen = async () => {
+    const server = createServer(async (request, response) => {
+      const body = JSON.parse(await readBody(request))
+      received.push([body.conversation_id, request.headers.cookie])
+      response.writeHead(200, {
+        'set-cookie': cookie + '; Max-Age=3600; Path=/ai/v1; HttpOnly',
+      })
+      response.end(event('message.completed', 0, {}))
+    })
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+    return server
+  }
+  const first = await listen(),
+    second = await listen()
+  const ask = (server, ...args) =>
+    promisify(execFile)(
+      process.execPath,
+      [
+        fileURLToPath(new URL('../bin/sun-world.mjs', import.meta.url)),
+        'ai',
+        'ask',
+        '--message',
+        'hello',
+        '--base-url',
+        `http://127.0.0.1:${server.address().port}`,
+        ...args,
+      ],
+      { env: { ...process.env, XDG_STATE_HOME: dir } }
+    )
+  try {
+    await ask(first)
+    await ask(first, '--conversation-id', 'guest-1')
+    await ask(second, '--conversation-id', 'guest-1')
+    assert.deepEqual(received, [
+      [undefined, undefined],
+      ['guest-1', cookie],
+      ['guest-1', undefined],
+    ])
+  } finally {
+    await Promise.all(
+      [first, second].map(
+        (server) => new Promise((resolve) => server.close(resolve))
+      )
+    )
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('ai ask preserves the completed answer when the guest session cannot be saved', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'sun-world-cli-session-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const state = join(dir, 'regular-file')
+  await writeFile(state, 'fixture')
+  let requests = 0
+  const server = createServer((_request, response) => {
+    requests++
+    response.writeHead(200, {
+      'set-cookie':
+        'ai_guest_session=' +
+        'a'.repeat(43) +
+        '; Max-Age=3600; Path=/ai/v1; HttpOnly',
+    })
+    response.end(
+      event('content.delta', 0, { delta: '完整回答' }) +
+        event('message.completed', 1, {})
+    )
+  })
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => new Promise((resolve) => server.close(resolve)))
+  const args = [
+    fileURLToPath(new URL('../bin/sun-world.mjs', import.meta.url)),
+    'ai',
+    'ask',
+    '--message',
+    'hello',
+    '--base-url',
+    `http://127.0.0.1:${server.address().port}`,
+  ]
+  const options = { env: { ...process.env, XDG_STATE_HOME: state } }
+  const json = await promisify(execFile)(
+    process.execPath,
+    [...args, '--json'],
+    options
+  )
+  const result = JSON.parse(json.stdout).data
+  assert.equal(result.text, '完整回答')
+  assert.equal(result.conversationId, 'guest-1')
+  assert.equal(result.messageId, 'message-1')
+  assert.match(result.warning, /Could not save the guest session/)
+  assert.equal(json.stderr, '')
+  const plain = await promisify(execFile)(process.execPath, args, options)
+  assert.equal(plain.stdout.trim(), '完整回答')
+  assert.equal(plain.stderr.trim(), result.warning)
+  assert.equal(requests, 2)
 })
 
 test('doctor preserves option parsing and executes the reviewed machine command', async () => {

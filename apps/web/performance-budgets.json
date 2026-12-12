@@ -38,6 +38,12 @@
       "maxGzipKiB": 30
     },
     {
+      "name": "article-workspace-gzip",
+      "type": "pattern",
+      "pattern": "assets/ArticleWorkspace*.js",
+      "maxGzipKiB": 3.5
+    },
+    {
       "name": "article-editor-page-gzip",
       "type": "pattern",
       "pattern": "assets/ArticleEditorPage*.js",

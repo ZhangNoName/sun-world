@@ -18,6 +18,7 @@ function blogDetail(id: number, title: string): BlogDetail {
   return {
     abstract: title,
     author: 'Sun World',
+    revision: 0,
     byte_num: 10,
     category: null,
     comment_num: 0,
@@ -65,6 +66,7 @@ function createReaderDom() {
 describe('useBlogReader', () => {
   afterEach(() => {
     vi.unstubAllGlobals()
+    window.history.replaceState(null, '', '/')
     document.querySelectorAll('.app-container').forEach((node) => node.remove())
   })
 
@@ -116,9 +118,29 @@ describe('useBlogReader', () => {
       act(() => view.result.current.scrollToHeading('reader-heading'))
 
       expect(root.scrollTo).toHaveBeenCalledWith({ top: 212, behavior })
+      expect(window.location.hash).toBe('#reader-heading')
       preview.remove()
     }
   )
+
+  it('follows the URL fragment after the article catalog is ready', () => {
+    mockReducedMotion(true)
+    vi.stubGlobal('CSS', { escape: (value: string) => value })
+    window.history.replaceState(null, '', '/blog/41#reader-heading')
+    const { preview, root } = createReaderDom()
+    const view = renderHook(() => useBlogReader('41'))
+    view.result.current.blogPreview.current = preview
+
+    act(() => {
+      view.result.current.handlePreviewCatalog([
+        { id: 'reader-heading', text: 'Reader heading', level: 2 },
+      ])
+    })
+
+    expect(root.scrollTo).toHaveBeenCalledWith({ top: 212, behavior: 'auto' })
+    expect(view.result.current.activeHeadingId).toBe('reader-heading')
+    preview.remove()
+  })
 
   it('coalesces heading measurements into one animation frame and cancels pending work', () => {
     const frames = new Map<number, FrameRequestCallback>()

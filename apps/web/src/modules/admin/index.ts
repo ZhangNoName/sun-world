@@ -3,6 +3,9 @@ import { Navigate } from 'react-router'
 
 import type { AppModule } from '../types'
 
+const ManageCommentsPage = lazy(() => import('./pages/ManageCommentsPage'))
+const AiOperationsPage = lazy(() => import('./pages/AiOperationsPage'))
+
 const AdminChartsPage = lazy(() => import('./pages/AdminChartsPage'))
 const AdminMetricsPage = lazy(() => import('./pages/AdminMetricsPage'))
 const ManageLogsDataPage = lazy(() => import('./pages/ManageLogsDataPage'))
@@ -20,6 +23,20 @@ export const adminModule: AppModule = {
   id: 'admin',
   name: 'Manage',
   routes: [
+    {
+      path: '/manage/content/comments',
+      Component: ManageCommentsPage,
+      meta: { module: 'admin', title: '评论审核 - Sun World', noIndex: true },
+    },
+    {
+      path: '/manage/ai/operations',
+      Component: AiOperationsPage,
+      meta: {
+        module: 'admin',
+        title: 'AI 运行监控 - Sun World',
+        noIndex: true,
+      },
+    },
     {
       path: '/manage',
       Component: AdminChartsPage,

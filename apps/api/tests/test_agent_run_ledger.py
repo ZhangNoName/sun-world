@@ -345,6 +345,17 @@ class AgentRunLedgerTests(unittest.TestCase):
             self.complete(row, root_request_id='request-2')
         self.assertEqual(self.db.count('ai_messages'), 2)
 
+    def test_worker_observation_at_run_deadline_matches_reconciliation(self):
+        row = self.accept().run
+        self.time += row['deadline'] - self.ledger.now() - timedelta(seconds=1)
+        execution_id = str(uuid4())
+        claimed = self.ledger.claim(row['id'], execution_id=execution_id)
+        self.assertEqual(claimed['lease_expires_at'], row['deadline'])
+        self.time += timedelta(seconds=1)
+        result = self.ledger.end_execution(row['id'], execution_id=execution_id, generation=1, status='failed')
+        self.assertEqual(result, 'interrupted')
+        self.assertEqual(self.ledger.get_owned(self.owner, row['id'])['error_code'], 'AGENT_RUN_INTERRUPTED')
+
     def test_internal_execution_termination_is_bound_fixed_and_terminal_immutable(self):
         from src.modules.agent_runtime.ledger import LedgerError
         row = self.running()

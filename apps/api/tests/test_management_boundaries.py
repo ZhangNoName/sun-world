@@ -1,8 +1,11 @@
+import asyncio
 import sys
+from threading import Event
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
+from httpx import ASGITransport, AsyncClient
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -13,6 +16,40 @@ if str(API_ROOT) not in sys.path:
 
 
 class ManagementBoundaryTests(unittest.TestCase):
+    def test_waiting_management_write_allows_concurrent_request(self):
+        from src.routers.auth.auth import require_admin, require_admin_audit
+        from src.routers.role.role import get_role_management_service, router
+
+        entered, release = Event(), Event()
+
+        def write(*args, **kwargs):
+            entered.set()
+            if not release.wait(3):
+                raise AssertionError("Concurrent request could not release the transaction")
+
+        app = FastAPI()
+        app.include_router(router)
+        app.dependency_overrides[require_admin] = lambda: {}
+        app.dependency_overrides[require_admin_audit] = lambda: None
+        app.dependency_overrides[get_role_management_service] = lambda: SimpleNamespace(execute=write)
+
+        @app.get("/health")
+        async def health():
+            release.set()
+            return {"ok": True}
+
+        async def check():
+            async with AsyncClient(transport=ASGITransport(app), base_url="http://test") as client:
+                pending = asyncio.create_task(client.post("/role/1/bind_resources", json={"resource_ids": []}))
+                try:
+                    self.assertTrue(await asyncio.to_thread(entered.wait, 2))
+                    self.assertEqual((await client.get("/health")).json(), {"ok": True})
+                finally:
+                    release.set()
+                    self.assertEqual((await pending).status_code, 200)
+
+        asyncio.run(check())
+
     def test_update_managers_reject_empty_and_unknown_fields(self):
         from src.controller.resource_manager import ResourceManager
         from src.controller.role_manager import RoleManager

@@ -1,4 +1,4 @@
-import { createRef } from 'react'
+import { createRef, StrictMode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -10,6 +10,38 @@ import type { ManageColumn } from './ManageTypes'
 type Row = { id: number; name: string }
 
 describe('ManageDataPage', () => {
+  it('removes the whole selection column and clears previous selections when opting out', async () => {
+    const user = userEvent.setup()
+    const ref = createRef<ManageDataPageRef<Row>>()
+    const row = { id: 1, name: 'One' }
+    const props = {
+      title: 'Rows',
+      columns: [{ key: 'name' as const, title: 'Name' }],
+      rowKey: (item: Row) => item.id,
+      fetchPage: vi.fn().mockResolvedValue({ rows: [row], total: 1 }),
+      onSelectionChange: vi.fn(),
+    }
+    const { rerender } = render(<ManageDataPage {...props} ref={ref} />)
+    await user.click(
+      await screen.findByRole('checkbox', { name: '选择全部行' })
+    )
+    expect(ref.current?.getSelectedRows()).toEqual([row])
+
+    rerender(<ManageDataPage {...props} ref={ref} selectable={false} />)
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: 'Name' })).toHaveAttribute(
+      'scope',
+      'col'
+    )
+    expect(screen.getByRole('cell')).toHaveTextContent('One')
+    expect(ref.current?.getSelectedRows()).toEqual([])
+    expect(props.onSelectionChange).toHaveBeenLastCalledWith([])
+
+    rerender(<ManageDataPage {...props} ref={ref} />)
+    expect(screen.getByRole('checkbox', { name: '选择 One' })).not.toBeChecked()
+    expect(props.fetchPage).toHaveBeenCalledOnce()
+  })
+
   it('ignores a slower stale response and exposes imperative search commands', async () => {
     const deferred: Array<(result: { rows: Row[]; total: number }) => void> = []
     const fetchPage = vi.fn(
@@ -182,4 +214,27 @@ describe('ManageDataPage', () => {
       pageSize: 20,
     })
   })
+})
+
+it('reloads after StrictMode cleanup and ignores parent callback identity changes', async () => {
+  const fetchPage = vi.fn(async (_request, signal: AbortSignal) => {
+    await Promise.resolve()
+    if (signal.aborted) throw new DOMException('Aborted', 'AbortError')
+    return { rows: [{ id: 1, name: 'Visible after replay' }], total: 1 }
+  })
+  const view = () => (
+    <StrictMode>
+      <ManageDataPage
+        title="Replay"
+        columns={[{ key: 'name', title: 'Name' }]}
+        rowKey={(row: Row) => row.id}
+        fetchPage={(request, signal) => fetchPage(request, signal)}
+      />
+    </StrictMode>
+  )
+  const { rerender } = render(view())
+  expect(await screen.findByText('Visible after replay')).toBeInTheDocument()
+  expect(fetchPage).toHaveBeenCalledTimes(2)
+  rerender(view())
+  expect(fetchPage).toHaveBeenCalledTimes(2)
 })

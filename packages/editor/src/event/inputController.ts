@@ -60,7 +60,12 @@ export class InputController {
 
   isEditableTarget(target: EventTarget | null): boolean {
     if (!(target instanceof Element)) return false
-    if (target.closest('input, textarea, select')) return true
+    if (
+      target.closest(
+        'input, textarea, select, [role="dialog"], [role="alertdialog"]'
+      )
+    )
+      return true
     let current: Element | null = target
     while (current) {
       const contentEditable = (current as HTMLElement).contentEditable
@@ -86,6 +91,12 @@ export class InputController {
   }
 
   private handleInput = (event: Event): void => {
+    if (
+      'pointerId' in event &&
+      this.activePointerId !== null &&
+      event.pointerId !== this.activePointerId
+    )
+      return
     this.updateState(event)
     this.updatePointerCapture(event)
     this.onInput?.(event, this.state)
@@ -147,6 +158,13 @@ export class InputController {
       event.type !== 'pointercancel'
     )
       return
+    if (event.type === 'pointercancel') {
+      this.state.primaryPointer =
+        this.state.auxiliaryPointer =
+        this.state.secondaryPointer =
+          false
+      return
+    }
     if (event.button === 0) this.state.primaryPointer = active
     if (event.button === 1) this.state.auxiliaryPointer = active
     if (event.button === 2) this.state.secondaryPointer = active

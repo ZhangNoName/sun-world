@@ -74,6 +74,7 @@ const service = axios.create({
 
 const AUTH_ROUTES = [
   '/auth/login',
+  '/auth/reset_password',
   '/auth/register',
   '/auth/logout',
   '/auth/refresh_token',
@@ -127,6 +128,7 @@ service.interceptors.request.use(
     config.headers = {
       'Content-Type': 'application/json',
       ...config.headers,
+      ...(config.data instanceof FormData ? { 'Content-Type': undefined } : {}),
       [getRequestIdHeaderName()]: requestId,
     } as any
     tracedConfig.metadata = {
@@ -172,6 +174,7 @@ service.interceptors.response.use(
     return response
   },
   async (error) => {
+    if (axios.isCancel(error)) return Promise.reject(error)
     // 对响应错误做点什么
     if (error && error.response) {
       const data = error.response.data
@@ -370,7 +373,11 @@ const requestHandler = <T>(
       response = service.get(url, { params: { ...params }, ...config })
       break
     case 'post':
-      response = service.post(url, { ...params }, { ...config })
+      response = service.post(
+        url,
+        params instanceof FormData ? params : { ...params },
+        { ...config }
+      )
       break
     case 'put':
       response = service.put(url, { ...params }, { ...config })

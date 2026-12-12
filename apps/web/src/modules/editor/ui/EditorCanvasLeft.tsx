@@ -2,7 +2,7 @@ import type { NodeInfo } from '@sun-world/editor'
 import { EditorCanvasTree } from './EditorCanvasTree'
 export function EditorCanvasLeft(props: {
   nodes: NodeInfo[]
-  selectedId: string | null
+  selectedIds: readonly string[]
   onSelect: (
     id: string,
     modifiers?: { additive?: boolean; toggle?: boolean }

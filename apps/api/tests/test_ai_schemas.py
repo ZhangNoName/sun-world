@@ -10,6 +10,21 @@ if str(API_ROOT) not in sys.path:
 
 
 class AiSchemaTests(unittest.TestCase):
+    def test_client_reply_id_is_only_accepted_for_authenticated_edits(self):
+        from pydantic import ValidationError
+        from src.modules.ai.schemas import AiRunRequest
+        from src.modules.ai.service import AiService
+        from src.modules.ai.errors import AiDomainError
+
+        key = "msg_" + "a" * 32
+        for options in ({"client_reply_id": key}, {"parent_message_id": "parent", "client_reply_id": "bad"}):
+            with self.assertRaises(ValidationError):
+                AiRunRequest(message="edit", **options)
+        with self.assertRaises(AiDomainError) as error:
+            AiService(None, None).validate_run_request(None, AiRunRequest(
+                message="edit", parent_message_id="guest_turn_" + "b" * 32, client_reply_id=key))
+        self.assertEqual(error.exception.code, "AI_AUTH_REQUIRED")
+
     def test_run_request_uses_one_model_selection_namespace(self):
         from pydantic import ValidationError
 

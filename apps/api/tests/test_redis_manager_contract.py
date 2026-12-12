@@ -1,4 +1,9 @@
+from contextlib import contextmanager
+import shutil
+import subprocess
 import sys
+import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -72,6 +77,61 @@ class RedisManagerContractTests(unittest.TestCase):
         self.manager.r = self.client
         self.manager.key_prefix = "sun-world"
         self.manager._maybe_reconnect = lambda: None
+
+    @contextmanager
+    def isolated_client(self):
+        from redis import Redis
+
+        with tempfile.TemporaryDirectory(dir="/tmp") as directory:
+            socket = Path(directory) / "redis.sock"
+            server = subprocess.Popen(
+                ["redis-server", "--port", "0", "--unixsocket", str(socket),
+                 "--save", "", "--appendonly", "no", "--dir", directory],
+                stdout=subprocess.DEVNULL,
+            )
+            try:
+                deadline = time.monotonic() + 5
+                while not socket.exists() and time.monotonic() < deadline and server.poll() is None:
+                    time.sleep(0.01)
+                with Redis(unix_socket_path=str(socket)) as client:
+                    self.manager.r = client
+                    yield client
+            finally:
+                server.terminate()
+                server.wait(timeout=5)
+
+    @unittest.skipUnless(shutil.which("redis-server"), "requires an isolated redis-server")
+    def test_password_recovery_retires_all_devices_for_the_one_account(self):
+        with self.isolated_client() as client:
+            for user in ("1", "2"):
+                for field in ("access_tokens", "refresh_tokens", "session_families"):
+                    client.hset(f"sun-world:user:{user}:{field}", mapping={"mobile": "m"+user, "web": "w"+user})
+            self.assertEqual(self.manager.revoke_account_sessions(user_id="1", session_ttl=120), 1)
+            for field in ("access_tokens", "refresh_tokens", "session_families"):
+                self.assertFalse(client.exists(f"sun-world:user:1:{field}"))
+                self.assertEqual(client.hlen(f"sun-world:user:2:{field}"), 2)
+            for device in ("m", "w"):
+                self.assertGreater(client.ttl(f"sun-world:auth:revoked_session:{device}1"), 0)
+                self.assertFalse(client.exists(f"sun-world:auth:revoked_session:{device}2"))
+
+    @unittest.skipUnless(shutil.which("redis-server"), "requires an isolated redis-server")
+    def test_last_fraction_of_rate_limit_window_is_not_renewed(self):
+        with self.isolated_client() as client:
+            limits = [("window", 1, 60)]
+            checks = [
+                lambda: self.manager.consume_multi_fixed_window(limits),
+                lambda: self.manager.reserve_rate_limits_with_cooldowns(
+                    reservation_name="delivery", reservation_id="a",
+                    cooldowns=[("cooldown", 30)], limits=limits, reservation_ttl=60,
+                ),
+            ]
+            for check in checks:
+                client.set("sun-world:window", 1, px=400)
+                self.assertEqual(check(), (False, 1))
+                self.assertLessEqual(client.pttl("sun-world:window"), 400)
+                client.set("sun-world:window", 1)
+                self.assertEqual(check(), (False, 60))
+                self.assertGreater(client.pttl("sun-world:window"), 59000)
 
     def test_hash_field_delete_uses_hdel_and_the_prefixed_hash_key(self):
         self.assertEqual(self.manager.hdelete("session", "device-1"), 1)

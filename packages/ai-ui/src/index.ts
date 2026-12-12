@@ -9,6 +9,7 @@ export type {
 } from '@sun-world/ai-composer'
 export type {
   AiCustomBlockValue,
+  AiHistoryControls,
   AiProviderDraft,
   AiRendererRegistry,
   AiRunState,

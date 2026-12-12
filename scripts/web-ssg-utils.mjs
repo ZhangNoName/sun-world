@@ -1,4 +1,14 @@
-const SITE_URL = 'https://sunworld.site'
+import { readFileSync } from 'node:fs'
+import publicSite from '../apps/web/src/shared/config/public-site.json' with { type: 'json' }
+
+const articleApiBasePattern = new RegExp(
+  readFileSync(
+    new URL('../deploy/frontend/blog-api-base.pattern', import.meta.url),
+    'utf8'
+  ).trim()
+)
+
+const SITE_URL = publicSite.origin
 const DEFAULT_DESCRIPTION =
   'Sun World 是一个记录全栈开发、AI、图形编辑器和工程实践的个人技术博客。'
 
@@ -57,8 +67,7 @@ export function renderHomePageHtml(indexHtml) {
     appHtml: `<main class="ssg-home" aria-label="Sun World">
       <h1>Sun World</h1>
       <p>${escapeHtml(DEFAULT_DESCRIPTION)}</p>
-      <p>Google 登录仅使用姓名、头像、已验证邮箱和账号标识来创建或登录 Sun World 账号，不用于广告或 AI 训练。</p>
-      <p><a href="/privacy">隐私政策</a></p>
+      <p><a href="/privacy">隐私政策</a> · <a href="https://beian.miit.gov.cn/">豫ICP备2024081960号</a></p>
     </main>`,
     jsonLd: {
       '@context': 'https://schema.org',
@@ -156,13 +165,24 @@ ${urls}
 }
 
 export function normalizeApiBaseUrl(value) {
-  const trimmed = String(value ?? '').trim()
-  if (!trimmed) return 'https://api.sunworld.site'
-  return trimmed.replace(/\/+$/, '')
+  const raw = String(value || 'https://api.sunworld.site')
+  const encoded = raw.replace(/[^\x00-\x7F]+/gu, (text) =>
+    encodeURIComponent(text)
+  )
+  if (
+    !articleApiBasePattern.test(encoded) ||
+    /\s/.test(raw) ||
+    new URL(encoded).port === '0'
+  )
+    throw new TypeError('Unsupported article API base URL')
+  return encoded.replace(/\/+$/, '')
 }
 
 export function buildApiUrl(baseUrl, path, query = {}) {
-  const url = new URL(path, `${normalizeApiBaseUrl(baseUrl)}/`)
+  const url = new URL(
+    path.replace(/^\/+/, ''),
+    `${normalizeApiBaseUrl(baseUrl)}/`
+  )
 
   for (const [key, value] of Object.entries(query)) {
     if (value === undefined || value === null || value === '') continue
@@ -176,6 +196,53 @@ export function safeArticleId(article) {
   const id = article?.id
   if (id === undefined || id === null || id === '') return ''
   return String(id)
+}
+
+export async function readPublicArticleList(
+  apiBaseUrl,
+  fetchJson,
+  configuredSize
+) {
+  const requestedSize = Number(configuredSize || 100)
+  if (!Number.isSafeInteger(requestedSize) || requestedSize < 1) {
+    throw new Error('SUN_WORLD_SSG_PAGE_SIZE must be a positive integer')
+  }
+  const pageSize = Math.min(requestedSize, 100)
+  const articles = new Map()
+  for (let page = 1; ; page += 1) {
+    const url = buildApiUrl(apiBaseUrl, '/blogs/', {
+      page,
+      pageSize,
+      sortBy: 'updated_at',
+      sortOrder: 'desc',
+    })
+    const data = extractApiData(await fetchJson(url))
+    const rows = Array.isArray(data) ? data : data?.list
+    if (
+      !Array.isArray(rows) ||
+      (data?.page !== undefined && data.page !== page)
+    ) {
+      throw new Error(`Invalid article list on page ${page}`)
+    }
+    for (const row of rows) {
+      const id = safeArticleId(row)
+      if (!id || articles.has(id)) {
+        throw new Error(`Missing or duplicate article ID on page ${page}`)
+      }
+      articles.set(id, row)
+    }
+    if (data.total !== undefined) {
+      if (!Number.isSafeInteger(data.total) || data.total < articles.size) {
+        throw new Error(`Inconsistent article count on page ${page}`)
+      }
+      // The API counts metadata rows before filtering out missing Mongo bodies.
+      if (page * pageSize >= data.total) break
+    } else if (rows.length < pageSize || Array.isArray(data)) {
+      // Legacy endpoints may return the complete catalog as a bare array.
+      break
+    }
+  }
+  return [...articles.values()]
 }
 
 export function toSitemapEntries(articles) {
@@ -287,7 +354,7 @@ function injectPage(
   html = replaceJsonLd(html, jsonLd)
   html = html.replace(
     /<div\s+id="app"\s*>[\s\S]*?<\/div>/,
-    `<div id="app">${appHtml}</div>`
+    () => `<div id="app">${appHtml}</div>`
   )
 
   return html
@@ -358,7 +425,10 @@ function markdownToPlainText(markdown) {
 
 function replaceOrInsertTitle(html, title) {
   if (/<title>[\s\S]*?<\/title>/i.test(html)) {
-    return html.replace(/<title>[\s\S]*?<\/title>/i, `<title>${title}</title>`)
+    return html.replace(
+      /<title>[\s\S]*?<\/title>/i,
+      () => `<title>${title}</title>`
+    )
   }
 
   return insertBeforeHeadClose(html, `    <title>${title}</title>`)
@@ -369,7 +439,7 @@ function replaceOrInsertMeta(html, selector, attributes) {
   const matcher = metaSelectorToRegex(selector)
 
   if (matcher.test(html)) {
-    return html.replace(matcher, source)
+    return html.replace(matcher, () => source)
   }
 
   return insertBeforeHeadClose(html, `    ${source}`)
@@ -380,7 +450,7 @@ function replaceOrInsertLink(html, selector, attributes) {
   const matcher = linkSelectorToRegex(selector)
 
   if (matcher.test(html)) {
-    return html.replace(matcher, source)
+    return html.replace(matcher, () => source)
   }
 
   return insertBeforeHeadClose(html, `    ${source}`)
@@ -392,7 +462,7 @@ function replaceJsonLd(html, jsonLd) {
     /\s*<script\b(?=[^>]*type=["']application\/ld\+json["'])(?=[^>]*data-ssg=["']true["'])[^>]*>[\s\S]*?<\/script>/i
 
   if (matcher.test(html)) {
-    return html.replace(matcher, `\n${source}`)
+    return html.replace(matcher, () => `\n${source}`)
   }
 
   return insertBeforeHeadClose(html, source)
@@ -436,7 +506,7 @@ function linkSelectorToRegex(selector) {
 
 function insertBeforeHeadClose(html, source) {
   if (/<\/head>/i.test(html)) {
-    return html.replace(/<\/head>/i, `${source}\n  </head>`)
+    return html.replace(/<\/head>/i, () => `${source}\n  </head>`)
   }
 
   return `${source}\n${html}`

@@ -254,9 +254,13 @@ class MySqlRunLedger:
         return row
 
     @staticmethod
-    def _live(row, now):
-        if (row['status'] != 'running' or row['deadline'] <= now
-                or row['lease_expires_at'] is None or row['lease_expires_at'] <= now):
+    def _expired(row, now):
+        return (row['deadline'] <= now or row['lease_expires_at'] is None
+                or row['lease_expires_at'] <= now)
+
+    @classmethod
+    def _live(cls, row, now):
+        if row['status'] != 'running' or cls._expired(row, now):
             raise LedgerError(error_codes.AGENT_EXECUTION_EXPIRED)
 
     def bind_root_turn(self, run_id, *, execution_id, generation, root_turn_id, root_request_id=None, authorize=None):
@@ -356,6 +360,10 @@ class MySqlRunLedger:
             if row['status'] != 'running':
                 raise LedgerError(error_codes.AGENT_STATE_CONFLICT)
             now = self.now()
+            # The binding row is locked here. An observation delivered before
+            # expiry cannot override expiry while waiting for this transaction.
+            if self._expired(row, now):
+                status = 'interrupted'
             changed = uow.execute(
                 'UPDATE agent_runs SET status=%s,error_code=%s,ended_at=%s,updated_at=%s '
                 "WHERE id=%s AND execution_id=%s AND generation=%s AND status='running'",

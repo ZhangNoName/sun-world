@@ -107,13 +107,17 @@ class Runtime:
         return run
 
     async def cancel(self, run_id, error_code=None):
-        for model_task in self.model_tasks.get(run_id, set()).copy():
-            if not model_task.cancelling():
-                model_task.cancel()
-        await run_sync(self.store.transition, run_id, "cancelled", error_code=error_code)
-        task = self.tasks.get(run_id)
-        if task and not task.done() and not task.cancelling():
-            task.cancel()
+        try:
+            await run_sync(self.store.transition, run_id, "cancelled", error_code=error_code)
+        finally:
+            # Signal the runner and its children together. An intervening DB
+            # wait lets the runner enter teardown before its cancellation.
+            task = self.tasks.get(run_id)
+            if task and not task.done() and not task.cancelling():
+                task.cancel()
+            for model_task in self.model_tasks.get(run_id, set()).copy():
+                if not model_task.cancelling():
+                    model_task.cancel()
 
     async def aclose(self):
         if self.closing:
@@ -192,8 +196,9 @@ class Runtime:
                 return
             try:
                 await run_sync(self.ensure_active, run_id)
-            except Exception:
-                await self.cancel(run_id, "session_revoked")
+            except Exception as error:
+                unavailable = isinstance(error, HTTPException) and error.status_code == 503
+                await self.cancel(run_id, "site_dependencies_not_ready" if unavailable else "session_revoked")
                 return
 
     def tool(self, run_id, tool_id, body):
@@ -343,8 +348,13 @@ class Runtime:
                 raise ValueError("worker_failed")
             return result
         finally:
+            await finish_cleanup(self._clean_worker(process, workspace))
+
+    async def _clean_worker(self, process, workspace):
+        try:
             if process is not None:
                 await self.stop_process(process)
+        finally:
             for _ in range(3):
                 try:
                     if workspace.is_symlink():

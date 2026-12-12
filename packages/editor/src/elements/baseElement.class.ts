@@ -47,10 +47,15 @@ export abstract class BaseElement {
   }
   set parent(value: BaseElement) {
     const oldParent = this._parent
+    if (value === oldParent) return
+    this.setLocalParent(value)
+    this._calcMatrix(oldParent)
+  }
+  // Snapshot transforms are already relative to their saved parent.
+  setLocalParent(value: BaseElement) {
     this.attrs.parentId = value.id
     this._parent = value
-    // console.log('设置父元素- 父元素', this.id, value.id)
-    this._calcMatrix(oldParent)
+    this.markDirty()
   }
   addChild(child: BaseElement) {
     this.children.push(child)
@@ -105,7 +110,7 @@ export abstract class BaseElement {
       )
       this.attrs.width = patch.width ?? this.attrs.width
       this.attrs.height = patch.height ?? this.attrs.height
-      this._updateAABBCache()
+      this.markDirty()
       matrixChanged = true
     }
 
@@ -168,7 +173,7 @@ export abstract class BaseElement {
     this.attrs.transform.e += dx
     this.attrs.transform.f += dy
     // console.log('平移元素- 元素', this.id, dx, dy)
-    this._aabb = null
+    this.markDirty()
   }
 
   /**
@@ -176,6 +181,7 @@ export abstract class BaseElement {
    * Recursively propagates the dirty flag.
    */
   markDirty(store?: StoreLike) {
+    this._aabb = null
     if (store) {
       this._updateAABBCache()
     }

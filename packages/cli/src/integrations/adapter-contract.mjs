@@ -1,3 +1,5 @@
+import { validateProcessStdin } from './command-utils.mjs'
+
 const ADAPTER_ID_PATTERN = /^[a-z][a-z0-9-]*$/
 const CAPABILITY_ID_PATTERN = /^[a-z][a-z0-9]*(?:\.[a-z][a-z0-9]*)+$/
 const INPUT_FIELD_PATTERN = /^[a-z][a-z0-9_]*$/
@@ -8,6 +10,7 @@ const CONFIRMATION_POLICIES = new Set(['never', 'write', 'always'])
 export function defineIntegrationAdapter({
   manifest: sourceManifest,
   buildCommand,
+  validateDoctorResult,
 }) {
   if (typeof buildCommand !== 'function') {
     throw new Error('Integration adapter must provide a command builder.')
@@ -32,9 +35,10 @@ export function defineIntegrationAdapter({
   return Object.freeze({
     manifest,
     getCapability,
+    validateDoctorResult,
     buildCommand(capabilityId, input = {}, options = {}) {
       const capability = getCapability(capabilityId)
-      validateCapabilityInput(capability, input)
+      validateCapabilityInput(capability, input, manifest.binary.inputMode)
       if (options.dryRun && capability.supportsDryRun !== true) {
         throw new Error(
           `${manifest.adapterId}.${capabilityId} does not support dry-run execution.`
@@ -69,10 +73,16 @@ export function validateIntegrationManifest(manifest) {
   return manifest
 }
 
-export function validateCapabilityInput(capability, input) {
+export function validateCapabilityInput(capability, input, inputMode) {
   if (!isRecord(input))
     throw new Error('Integration input must be a JSON object.')
   for (const field of capability.required) {
+    if (inputMode === 'stdin-json') {
+      if (!Object.hasOwn(input, field)) {
+        throw new Error(`${capability.id} requires the ${field} field.`)
+      }
+      continue
+    }
     if (
       typeof input[field] !== 'string' ||
       !input[field].trim() ||
@@ -100,6 +110,10 @@ function validateBinaryManifest(manifest) {
       `${manifest.adapterId} binary officialSource must use HTTPS.`
     )
   }
+  if (binary.inputMode !== undefined && binary.inputMode !== 'stdin-json') {
+    throw new Error(`${manifest.adapterId} binary inputMode is invalid.`)
+  }
+  validateProcessStdin(binary.doctorStdin)
   if (
     !Array.isArray(binary.doctorArguments) ||
     binary.doctorArguments.length === 0 ||

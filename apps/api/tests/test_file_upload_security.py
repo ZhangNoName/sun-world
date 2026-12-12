@@ -1,9 +1,15 @@
+import asyncio
 import io
+import os
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
 from contextlib import contextmanager
 from pathlib import Path
+from unittest.mock import patch
+from urllib.parse import urljoin
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -88,6 +94,28 @@ class FileUploadSecurityTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(raised.exception.code, "file_too_large")
             self.assertEqual(list(root.iterdir()), [])
 
+    async def test_cancellation_removes_partial_files_and_closes_uploads(self):
+        _, store_image, store_video = self._storage_api()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for store, name in ((store_image, "test.png"), (store_video, "test.mp4")):
+                entered = asyncio.Event()
+                stream = upload(name, PNG_BYTES, "application/octet-stream")
+                async def read(size):
+                    if stream.file.tell() == 0:
+                        return stream.file.read(size)
+                    entered.set()
+                    await asyncio.Event().wait()
+                stream.read = read
+                task = asyncio.create_task(store(stream, root))
+                await asyncio.wait_for(entered.wait(), 2)
+                self.assertEqual(len(list(root.glob("*.part"))), 1)
+                task.cancel()
+                with self.assertRaises(asyncio.CancelledError):
+                    await task
+                self.assertTrue(stream.file.closed)
+                self.assertEqual(list(root.iterdir()), [])
+
     async def test_video_storage_is_bounded_and_uses_a_server_filename(self):
         UploadValidationError, _, store_video = self._storage_api()
         with tempfile.TemporaryDirectory() as directory:
@@ -136,6 +164,67 @@ class ImageUploadRouteSecurityTests(unittest.TestCase):
                 application_state.config = original_config
             else:
                 del application_state.config
+
+    def test_uploaded_images_are_public_on_api_and_configurable_legacy_host(self):
+        from app_instance import Application
+        from src.routers.auth.auth import get_current_user
+        from src.routers.file import file as file_routes
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            app = Application()
+            app.config = {"file": {"videos_dir": str(root / "videos"), "images_dir": str(root / "images")}}
+            app._Application__init_file_manager()
+            app.include_router(file_routes.router)
+            app.dependency_overrides[get_current_user] = lambda: {"id": 1, "roles": [{"code": "admin"}]}
+            with patch.object(file_routes, "app", app):
+                for configured in ("", "https://api.sunworld.site/static/imgs/", "https://sunworld.site/static/imgs/"):
+                    origin = "http://upstream.internal:8000" if configured else "https://api.example.test"
+                    with TestClient(app, base_url=origin) as client, patch.dict(os.environ, SUN_WORLD_IMAGE_PUBLIC_BASE_URL=configured):
+                        response = client.post("/file/image/upload", files={"file": ("upload.png", PNG_BYTES, "image/png")})
+                    self.assertEqual(response.status_code, 200)
+                    image = response.json()["data"]
+                    base = configured.rstrip("/") or "https://api.example.test/static/imgs"
+                    self.assertEqual(image["url"], f"{base}/{image['filename']}")
+                    with TestClient(app) as anonymous:
+                        public = anonymous.get(image["url"])
+                        self.assertEqual(public.status_code, 200)
+                        self.assertEqual(public.headers["content-type"], "image/png")
+                        self.assertEqual(public.content, PNG_BYTES)
+
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"),
+                         "requires ffmpeg and ffprobe from the API runtime")
+    def test_video_upload_serves_the_playlists_and_segment_at_returned_url(self):
+        from app_instance import Application
+        from src.routers.auth.auth import get_current_user
+        from src.routers.file import file as file_routes
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            clip = root / "clip.mp4"
+            subprocess.run(
+                ["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "color=size=160x90:rate=5",
+                 "-t", "0.4", "-c:v", "libx264", str(clip)], check=True,
+            )
+            app = Application()
+            app.config = {"file": {"videos_dir": str(root / "videos"), "images_dir": str(root / "images")}}
+            app._Application__init_file_manager()
+            app.include_router(file_routes.router)
+            app.dependency_overrides[get_current_user] = lambda: {"id": 1, "roles": [{"code": "admin"}]}
+            with patch.object(file_routes, "app", app), TestClient(app) as client:
+                response = client.post("/file/video/upload", files={"file": ("clip.mp4", clip.read_bytes(), "video/mp4")})
+                self.assertEqual(response.status_code, 201)
+                master_url = response.json()["data"]["url"]
+                master = client.get(master_url)
+                self.assertEqual(master.status_code, 200)
+                self.assertIn("#EXT-X-STREAM-INF:", master.text)
+                variant_url = urljoin(master_url, next(line for line in master.text.splitlines() if line.endswith(".m3u8")))
+                variant = client.get(variant_url)
+                self.assertEqual(variant.status_code, 200)
+                segment_name = next(line for line in variant.text.splitlines() if line.endswith(".ts"))
+                segment = client.get(urljoin(variant_url, segment_name))
+                self.assertEqual(segment.status_code, 200)
+                self.assertGreater(len(segment.content), 0)
 
     def test_route_rejects_extension_spoofing_with_stable_error(self):
         with tempfile.TemporaryDirectory() as directory:

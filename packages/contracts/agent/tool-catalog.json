@@ -52,7 +52,8 @@
       "data_owners": [
         "mysql.blog",
         "mysql.blog_tag",
-        "mongo.blogs"
+        "mongo.blogs",
+        "mongo.blog_body_versions"
       ]
     },
     {
@@ -309,5 +310,5 @@
       "evaluation_set": "apps/api/tests/fixtures/agent-model-evaluation.json"
     }
   ],
-  "bundle_hash": "3d3864b008d7affecf7e0a74f912319894428da6240695e6d74106fefbc18ca5"
+  "bundle_hash": "361a9f8b276f92d09bc1085c8fbb26f3ba962ae129119778d1f71a57142f2dc2"
 }

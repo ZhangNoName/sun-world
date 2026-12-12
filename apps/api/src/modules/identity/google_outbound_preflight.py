@@ -23,7 +23,7 @@ GOOGLE_DISCOVERY_ENDPOINT = (
 )
 EXPECTED_PUBLIC_ORIGINS = {
     "AUTH_PUBLIC_API_ORIGIN": "https://api.sunworld.site",
-    "AUTH_PUBLIC_WEB_ORIGIN": "https://sunworld.site",
+    "AUTH_PUBLIC_WEB_ORIGIN": "https://blog.sunworld.site",
 }
 EXPECTED_RUNTIME_ENV = "production"
 

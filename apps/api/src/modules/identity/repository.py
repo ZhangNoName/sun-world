@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
 from typing import Callable, Protocol
 from uuid import uuid4
@@ -22,6 +24,12 @@ PasswordHashSource = str | Callable[[], str]
 
 
 class IdentityRepository(Protocol):
+    def password_reset_version(self, email: str) -> str | None: ...
+
+    def reset_verified_password(
+        self, email: str, version: str, password_hash: str, invalidate_sessions: Callable[[int], None],
+    ) -> None: ...
+
     def resolve_provider_identity(
         self,
         profile: ExternalIdentityProfile,
@@ -63,6 +71,43 @@ class MySqlIdentityRepository:
 
     def __init__(self, db):
         self.db = db
+
+    @staticmethod
+    def _reset_account(db, email: str, *, lock: bool = False) -> tuple[int, str] | None:
+        row = db.fetch_one(
+            "SELECT c.id, c.user_id, u.password FROM auth_verified_contacts c "
+            "JOIN users u ON u.id = c.user_id "
+            "WHERE c.kind = 'email' AND c.normalized_value = %s AND u.status = 1 LIMIT 1"
+            + (" FOR UPDATE" if lock else ""),
+            (email,),
+        )
+        if not row:
+            return None
+        # Invalidate outstanding requests after a password or contact change.
+        material = json.dumps([row["id"], row["user_id"], row["password"]]).encode()
+        return int(row["user_id"]), hashlib.sha256(material).hexdigest()
+
+    def password_reset_version(self, email: str) -> str | None:
+        account = self._reset_account(self.db, email)
+        return account[1] if account else None
+
+    def reset_verified_password(
+        self, email: str, version: str, password_hash: str, invalidate_sessions: Callable[[int], None],
+    ) -> None:
+        with self.db.unit_of_work() as tx:
+            account = self._reset_account(tx, email, lock=True)
+            if not account or not hmac.compare_digest(account[1], version):
+                raise IdentityDomainError(
+                    "AUTH_VERIFICATION_INVALID", "验证码无效或已过期，请重新获取。", status_code=401,
+                )
+            user_id = account[0]
+            tx.execute("UPDATE users SET password = %s WHERE id = %s", (password_hash, user_id))
+            self._record_event(
+                tx, user_id=user_id, event_type="password_reset", provider="email", outcome="success",
+            )
+            # Leave the previous password in place if session invalidation is unavailable.
+            invalidate_sessions(user_id)
+            tx.commit()
 
     @staticmethod
     def _materialize_password_hash(source: PasswordHashSource) -> str:
@@ -153,23 +198,58 @@ class MySqlIdentityRepository:
         )
 
     @staticmethod
-    def _find_legacy_contact(uow, kind: str, value: str) -> dict | None:
-        """Find pre-canonical raw contacts without treating them as verified."""
+    def _legacy_contact_owners(uow, kind: str, value: str) -> set[int]:
+        """Two distinct users suffice to rule out sole ownership of a raw email."""
         if kind == "email":
-            return uow.fetch_one(
-                "SELECT id AS user_id, status FROM users "
-                "WHERE LOWER(email) = %s AND email NOT LIKE %s "
-                "LIMIT 1 FOR UPDATE",
-                (value.lower(), "%@users.invalid"),
+            rows = uow.fetch_all(
+                "SELECT id AS user_id FROM users "
+                "WHERE LOWER(TRIM(email)) = %s AND TRIM(email) NOT LIKE %s "
+                "LIMIT 2 FOR UPDATE",
+                (value.strip().lower(), "%@users.invalid"),
             )
+            return {int(row["user_id"]) for row in rows}
         candidates = [value]
         if value.startswith("+86") and len(value) == 14:
             candidates.append(value[3:])
-        return uow.fetch_one(
+        row = uow.fetch_one(
             "SELECT id AS user_id, status FROM users "
             "WHERE phone IN (%s, %s) AND phone <> '' "
             "LIMIT 1 FOR UPDATE",
             (candidates[0], candidates[-1]),
+        )
+        return {int(row["user_id"])} if row else set()
+
+    def _check_legacy_contact(
+        self, uow, kind: str, value: str, *, event_type: str, provider: str,
+        user_id: int | None = None,
+    ) -> None:
+        owners = self._legacy_contact_owners(uow, kind, value)
+        if not owners or owners == {user_id}:
+            return
+        single_login = user_id is None and len(owners) == 1
+        # Never attribute an anonymous attempt to one of several matching users.
+        self._record_event(
+            uow,
+            user_id=next(iter(owners)) if single_login else user_id,
+            event_type=event_type,
+            provider=provider,
+            outcome="blocked",
+            metadata={
+                "kind": kind,
+                "reason": "legacy_contact_requires_verification" if single_login else "legacy_contact",
+            },
+        )
+        uow.commit()
+        if single_login:
+            raise IdentityDomainError(
+                "AUTH_LEGACY_CONTACT_REQUIRES_VERIFICATION",
+                "该联系方式属于旧账户，请先使用用户名和密码登录原账户，再在账户中心完成验证。",
+                status_code=409,
+            )
+        raise IdentityDomainError(
+            "AUTH_CONTACT_CONFLICT",
+            "暂时无法关联该联系方式，请使用用户名和密码登录或联系管理员。",
+            status_code=409,
         )
 
     def _attach_contacts(
@@ -193,8 +273,8 @@ class MySqlIdentityRepository:
                         metadata={"kind": kind},
                     )
                 continue
-            legacy = self._find_legacy_contact(uow, kind, value)
-            if legacy and int(legacy["user_id"]) != user_id:
+            owners = self._legacy_contact_owners(uow, kind, value)
+            if owners and owners != {user_id}:
                 self._record_event(
                     uow,
                     user_id=user_id,
@@ -414,25 +494,9 @@ class MySqlIdentityRepository:
                 linked_by = "verified_phone"
             else:
                 for kind, value in verified_contacts:
-                    legacy = self._find_legacy_contact(uow, kind, value)
-                    if legacy:
-                        self._record_event(
-                            uow,
-                            user_id=int(legacy["user_id"]),
-                            event_type="oauth_login",
-                            provider=profile.provider,
-                            outcome="blocked",
-                            metadata={
-                                "kind": kind,
-                                "reason": "legacy_contact_requires_verification",
-                            },
-                        )
-                        uow.commit()
-                        raise IdentityDomainError(
-                            "AUTH_LEGACY_CONTACT_REQUIRES_VERIFICATION",
-                            "该联系方式属于旧账户，请先使用用户名和密码登录原账户，再在账户中心完成验证。",
-                            status_code=409,
-                        )
+                    self._check_legacy_contact(
+                        uow, kind, value, event_type="oauth_login", provider=profile.provider,
+                    )
                 user_id = self._create_account(
                     uow,
                     profile.display_name,
@@ -586,22 +650,10 @@ class MySqlIdentityRepository:
                         "第三方身份返回的已验证联系方式已关联其他账户。请先登录原账户处理。",
                         status_code=409,
                     )
-                legacy = self._find_legacy_contact(uow, kind, value)
-                if legacy and int(legacy["user_id"]) != user_id:
-                    self._record_event(
-                        uow,
-                        user_id=user_id,
-                        event_type="oauth_contact_connect_conflict",
-                        provider=profile.provider,
-                        outcome="blocked",
-                        metadata={"kind": kind, "reason": "legacy_contact"},
-                    )
-                    uow.commit()
-                    raise IdentityDomainError(
-                        "AUTH_CONTACT_CONFLICT",
-                        "第三方身份返回的联系方式属于其他旧账户。请先登录原账户处理。",
-                        status_code=409,
-                    )
+                self._check_legacy_contact(
+                    uow, kind, value, event_type="oauth_contact_connect_conflict",
+                    provider=profile.provider, user_id=user_id,
+                )
                 contact_rows.append((kind, value, existing))
 
             profile_json = json.dumps(
@@ -714,22 +766,9 @@ class MySqlIdentityRepository:
                 user_id = int(contact["user_id"])
                 account_created = False
             else:
-                legacy = self._find_legacy_contact(uow, kind, value)
-                if legacy:
-                    self._record_event(
-                        uow,
-                        user_id=int(legacy["user_id"]),
-                        event_type="verification_login",
-                        provider=kind,
-                        outcome="blocked",
-                        metadata={"reason": "legacy_contact_requires_verification"},
-                    )
-                    uow.commit()
-                    raise IdentityDomainError(
-                        "AUTH_LEGACY_CONTACT_REQUIRES_VERIFICATION",
-                        "该联系方式属于旧账户，请先使用用户名和密码登录原账户，再在账户中心完成验证。",
-                        status_code=409,
-                    )
+                self._check_legacy_contact(
+                    uow, kind, value, event_type="verification_login", provider=kind,
+                )
                 display_name = "Phone User" if kind == "phone" else "Email User"
                 user_id = self._create_account(
                     uow,
@@ -815,22 +854,10 @@ class MySqlIdentityRepository:
                     )
                 return
 
-            legacy = self._find_legacy_contact(uow, kind, value)
-            if legacy and int(legacy["user_id"]) != user_id:
-                self._record_event(
-                    uow,
-                    user_id=user_id,
-                    event_type="contact_link_conflict",
-                    provider=source,
-                    outcome="blocked",
-                    metadata={"kind": kind, "reason": "legacy_contact"},
-                )
-                uow.commit()
-                raise IdentityDomainError(
-                    "AUTH_CONTACT_CONFLICT",
-                    "该联系方式属于其他旧账户。请先登录原账户处理。",
-                    status_code=409,
-                )
+            self._check_legacy_contact(
+                uow, kind, value, event_type="contact_link_conflict",
+                provider=source, user_id=user_id,
+            )
 
             uow.execute(
                 "INSERT INTO auth_verified_contacts "

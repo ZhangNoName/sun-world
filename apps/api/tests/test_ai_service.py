@@ -1,4 +1,5 @@
 import sys
+from contextlib import aclosing
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -77,7 +78,135 @@ async def configured_service(repository, registry):
     )
 
 
+async def assert_concurrent_history_changes(case, repository):
+    """Run two admitted generations, as happens after a Redis lease expires."""
+    from src.modules.ai.schemas import AiRunRequest, AiTextBlock
+
+    older = await configured_service(repository, FakeRegistry())
+    newer = type(older)(repository, FakeRegistry(), older.cipher)
+    for kind in ("edit", "continue"):
+        chat = await repository.create_conversation(7, "chat")
+        parent = await repository.append_message(7, chat.id, "user", [AiTextBlock(text="first")])
+        await repository.append_message(7, chat.id, "assistant", [AiTextBlock(text="old")])
+        request = AiRunRequest(conversation_id=chat.id, message="stale", parent_message_id=parent.id if kind == "edit" else None)
+        async with aclosing(older.stream_run(7, request)) as run:
+            case.assertEqual((await anext(run)).type, "run.started")
+            case.assertEqual((await anext(run)).type, "content.delta")
+            case.assertEqual((await anext(run)).type, "content.delta")
+            # The second holder takes the same original parent, rewrites the
+            # suffix and commits while the first response is ready to persist.
+            events = [e async for e in newer.stream_run(7, AiRunRequest(
+                conversation_id=chat.id, parent_message_id=parent.id, message="new revision"))]
+            case.assertEqual(events[-1].type, "message.completed")
+            before = (await repository.get_conversation(7, chat.id)).model_dump()
+            revision = await repository.history_revision(7, chat.id)
+            failed = [e async for e in run]
+            case.assertEqual([e.type for e in failed], ["run.failed"])
+            case.assertEqual(failed[0].data["code"], "AI_CONVERSATION_CHANGED")
+            case.assertEqual((await repository.get_conversation(7, chat.id)).model_dump(), before)
+            case.assertEqual(await repository.history_revision(7, chat.id), revision)
+
+
+async def assert_edit_receipts(case, repository):
+    from src.modules.ai.schemas import AiRunRequest, AiTextBlock
+    from uuid import uuid4
+
+    registry = FakeRegistry()
+    service = await configured_service(repository, registry)
+    chat = await repository.create_conversation(7, "chat")
+    parent = await repository.append_message(7, chat.id, "user", [AiTextBlock(text="old")])
+    key = "msg_" + uuid4().hex
+    request = AiRunRequest(conversation_id=chat.id, parent_message_id=parent.id, message="edited", client_reply_id=key)
+    async def run(req):
+        return [e async for e in service.stream_run(7, req)]
+    first = await run(request)
+    case.assertEqual(first[-1].type, "message.completed")
+    case.assertEqual(first[-1].message_id, key)
+    await repository.append_message(7, chat.id, "user", [AiTextBlock(text="later round")])
+    before = (await repository.get_conversation(7, chat.id)).model_dump()
+    # An already committed request can be replayed even if the provider is now offline.
+    with patch.object(registry, "create", side_effect=AssertionError("replayed model call")) as create:
+        replay = await run(request)
+        case.assertEqual([e.type for e in replay], ["run.started", "message.completed"])
+        case.assertTrue(replay[-1].data["replayed"])
+        case.assertEqual(replay[-1].data["blocks"], first[-1].data["blocks"])
+        for change in ({"message": "other"}, {"model_id": "other-model"}, {"client_reply_id": parent.id}):
+            clash = await run(request.model_copy(update=change))
+            case.assertEqual(clash[-1].data["code"], "AI_EDIT_ID_CONFLICT")
+        second = await repository.create_conversation(7, "other")
+        target = await repository.append_message(7, second.id, "user", [AiTextBlock(text="elsewhere")])
+        clash = await run(request.model_copy(update={"conversation_id": second.id, "parent_message_id": target.id}))
+        case.assertEqual(clash[-1].data["code"], "AI_EDIT_ID_CONFLICT")
+        other = await repository.create_conversation(8, "different owner")
+        target = await repository.append_message(8, other.id, "user", [AiTextBlock(text="another user")])
+        other_request = request.model_copy(update={"conversation_id": other.id, "parent_message_id": target.id})
+        denied = [event async for event in service.stream_run(8, other_request)]
+        case.assertEqual(denied[-1].data["code"], "AI_EDIT_ID_CONFLICT")
+        create.assert_not_called()
+    case.assertEqual((await repository.get_conversation(7, chat.id)).model_dump(), before)
+    # A standalone legacy edit can remove the saved answer. Its original key
+    # still cannot be applied again or reassigned to unrelated input.
+    await repository.edit_message(7, parent.id, "legacy patch")
+    case.assertEqual((await run(request))[-1].data["code"], "AI_CONVERSATION_CHANGED")
+    case.assertEqual((await run(request.model_copy(update={"message": "other"})))[-1].data["code"], "AI_EDIT_ID_CONFLICT")
+
+
+async def assert_turn_retry_safety(case, repository):
+    from uuid import uuid4
+    from src.modules.ai.schemas import AiRunRequest, AiTextBlock
+
+    registry = FakeRegistry()
+    service = await configured_service(repository, registry)
+    async def run(request):
+        return [event async for event in service.stream_run(7, request)]
+
+    for first_turn in (True, False):
+        chat = None if first_turn else await repository.create_conversation(7, "existing")
+        request = AiRunRequest(message="question", conversation_id=None if first_turn else chat.id,
+                               client_turn_id="msg_" + uuid4().hex)
+        registry.provider = BrokenProvider()
+        interrupted = await run(request)
+        case.assertEqual(interrupted[-1].type, "run.failed")
+        conversation_id = interrupted[0].conversation_id
+        parent = interrupted[0].data["user_message_id"]
+        registry.provider = FakeProvider()
+        finished = await run(request)
+        case.assertEqual(finished[0].data["user_message_id"], parent)
+        case.assertEqual(finished[-1].type, "message.completed")
+        with patch.object(registry, "create", side_effect=AssertionError("duplicate generation")):
+            replay = await run(request)
+            case.assertTrue(replay[-1].data["replayed"])
+            case.assertEqual(replay[0].conversation_id, conversation_id)
+            case.assertEqual(replay[-1].message_id, finished[-1].message_id)
+            clash = await run(request.model_copy(update={"message": "different intent"}))
+            case.assertEqual(clash[-1].data["code"], "AI_EDIT_ID_CONFLICT")
+        snapshot = await repository.get_conversation(7, conversation_id)
+        case.assertEqual([item.role for item in snapshot.messages], ["user", "assistant"])
+        edit = AiRunRequest(message="tab A", conversation_id=conversation_id, parent_message_id=parent,
+                            client_reply_id="msg_" + uuid4().hex, expected_history_revision=snapshot.history_revision)
+        registry.provider = BrokenProvider()
+        case.assertEqual((await run(edit))[-1].type, "run.failed")
+        registry.provider = FakeProvider()
+        await repository.append_message(7, conversation_id, "user", [AiTextBlock(text="tab B")])
+        case.assertEqual((await run(edit))[-1].data["code"], "AI_CONVERSATION_CHANGED")
+        after = await repository.get_conversation(7, conversation_id)
+        case.assertEqual(after.messages[-1].blocks[0].text, "tab B")
+        case.assertEqual(len(after.messages), 3)
+
+
 class AiServiceTests(unittest.IsolatedAsyncioTestCase):
+    async def test_ordinary_replay_and_stale_edit_retry(self):
+        from src.modules.ai.repositories import InMemoryAiRepository
+        await assert_turn_retry_safety(self, InMemoryAiRepository())
+
+    async def test_expired_holder_cannot_commit_to_changed_history(self):
+        from src.modules.ai.repositories import InMemoryAiRepository
+        await assert_concurrent_history_changes(self, InMemoryAiRepository())
+
+    async def test_edit_id_replays_committed_reply_without_rewriting_history(self):
+        from src.modules.ai.repositories import InMemoryAiRepository
+        await assert_edit_receipts(self, InMemoryAiRepository())
+
     async def test_provider_transcript_keeps_recent_messages_with_a_hard_character_budget(self):
         from src.modules.ai.service import (
             MAX_PROVIDER_TRANSCRIPT_CHARACTERS,
@@ -410,7 +539,9 @@ class AiServiceTests(unittest.IsolatedAsyncioTestCase):
             ],
         )
         self.assertEqual([event.sequence for event in events], [0, 1, 2, 3])
-        self.assertEqual(events[0].data, {"provider": "openai", "model": "gpt-6.1-sol"})
+        self.assertEqual(events[0].data["provider"], "openai")
+        self.assertEqual(events[0].data["model"], "gpt-6.1-sol")
+        self.assertRegex(events[0].data["user_message_id"], r"^guest_turn_[0-9a-f]{32}$")
         self.assertEqual(events[-1].data["blocks"][0]["text"], "hello world")
         self.assertEqual(events[-1].data["usage"], usage)
         self.assertGreaterEqual(events[-1].data["duration_ms"], 0)
@@ -520,7 +651,7 @@ class AiServiceTests(unittest.IsolatedAsyncioTestCase):
         from src.modules.ai.schemas import AiRunRequest
 
         class FailingAssistantRepository(InMemoryAiRepository):
-            async def append_message(self, user_id, conversation_id, role, blocks, status="completed"):
+            async def append_message(self, user_id, conversation_id, role, blocks, status="completed", **kwargs):
                 if role == "assistant":
                     raise RuntimeError("insert failed")
                 return await super().append_message(
@@ -528,7 +659,7 @@ class AiServiceTests(unittest.IsolatedAsyncioTestCase):
                     conversation_id,
                     role,
                     blocks,
-                    status,
+                    status, **kwargs,
                 )
 
         repository = FailingAssistantRepository()
@@ -727,6 +858,138 @@ class AiServiceTests(unittest.IsolatedAsyncioTestCase):
             [{"role": "user", "content": "separate second"}],
         )
 
+    async def test_guest_comparisons_keep_both_results_until_a_turn_is_replaced(self):
+        import json
+        from src.modules.ai import metaphysics
+        from src.modules.ai.repositories import InMemoryAiRepository
+        from src.modules.ai.schemas import AiRunRequest
+
+        registry = FakeRegistry()
+        service = await configured_service(InMemoryAiRepository(), registry)
+
+        async def run(message, parent=None):
+            request = AiRunRequest(conversation_id="comparison", message=message, parent_message_id=parent)
+            events = [e async for e in service.stream_run(None, request, guest_session_id="session")]
+            self.assertEqual(events[-1].type, "message.completed")
+            return events[0].data["user_message_id"]
+
+        async def engine(module, payload):
+            name, ordinal = ("乾", 1) if payload["lines"][0] == 7 else ("坤", 2)
+            hexagram = {"name": name, "king_wen_number": ordinal}
+            return 0, json.dumps({
+                "module": module, "ok": True, "schema_version": "1.0",
+                "data": {"original": hexagram, "changed": hexagram, "changing_lines": []},
+            }).encode()
+
+        qian, kun = "/观象 易经 7 7 7 7 7 7", "/观象 易经 8 8 8 8 8 8"
+        with patch.object(metaphysics, "_run_engine", engine):
+            await run("先说明两种算例")
+            original = await run(qian)
+            await run(kun)
+            await run("比较两个算例")
+            comparison = [m["content"] for m in registry.provider.messages]
+            self.assertTrue(any("本卦：乾" in message for message in comparison))
+            self.assertTrue(any("本卦：坤" in message for message in comparison))
+            self.assertEqual(await run(kun, original), original)
+            self.assertEqual(await run(kun, original), original)
+        await run("解释新卦")
+        messages = registry.provider.messages
+        self.assertTrue(all(set(message) == {"role", "content"} for message in messages))
+        history = [m["content"] for m in messages]
+        self.assertIn("先说明两种算例", history)
+        self.assertNotIn("比较两个算例", history)
+        self.assertFalse(any("本卦：乾" in message or "/观象" in message for message in history))
+        self.assertEqual(sum("本卦：坤" in message for message in history), 1)
+
+    async def test_guest_turn_requires_its_session_conversation_and_live_cache(self):
+        from src.modules.ai.repositories import InMemoryAiRepository
+        from src.modules.ai.schemas import AiRunRequest
+
+        registry = FakeRegistry()
+        service = await configured_service(InMemoryAiRepository(), registry)
+
+        async def run(session, conversation, message, parent=None):
+            request = AiRunRequest(conversation_id=conversation, message=message, parent_message_id=parent)
+            return [e async for e in service.stream_run(None, request, guest_session_id=session)]
+
+        first = await run("session-a", "chat-a", "private")
+        parent = first[0].data["user_message_id"]
+        for session, chat in (("session-b", "chat-a"), ("session-a", "chat-b")):
+            rejected = await run(session, chat, "try replacement", parent)
+            self.assertEqual([e.type for e in rejected], ["run.failed"])
+            self.assertEqual(rejected[0].data["code"], "AI_GUEST_TURN_UNAVAILABLE")
+            self.assertNotIn("user_message_id", rejected[0].data)
+        await run("session-a", "chat-a", "followup")
+        self.assertIn({"role": "user", "content": "private"}, registry.provider.messages)
+        with patch("src.modules.ai.service.GUEST_TRANSCRIPT_TTL_SECONDS", -1):
+            expired = await run("session-a", "chat-a", "expired replacement", parent)
+        self.assertEqual(expired[0].data["code"], "AI_GUEST_TURN_UNAVAILABLE")
+
+    async def test_failed_or_cancelled_guest_edit_discards_old_suffix_and_can_retry(self):
+        from src.modules.ai.repositories import InMemoryAiRepository
+        from src.modules.ai.schemas import AiRunRequest
+
+        registry = FakeRegistry()
+        service = await configured_service(InMemoryAiRepository(), registry)
+        for mode in ("failed", "cancelled"):
+            with self.subTest(mode=mode):
+                def run(message, parent=None):
+                    request = AiRunRequest(conversation_id=mode, message=message, parent_message_id=parent)
+                    return service.stream_run(None, request, guest_session_id="guest")
+
+                initial = [e async for e in run("original")]
+                parent = initial[0].data["user_message_id"]
+                registry.provider = BrokenProvider()
+                edit = run("unfinished edit", parent)
+                self.assertEqual((await anext(edit)).data["user_message_id"], parent)
+                if mode == "failed":
+                    self.assertEqual([e.type async for e in edit], ["run.failed"])
+                else:
+                    await edit.aclose()
+                registry.provider = FakeProvider()
+                followup = [e async for e in run("followup")]
+                self.assertEqual(followup[-1].type, "message.completed")
+                self.assertEqual(registry.provider.messages[1:], [{"role": "user", "content": "followup"}])
+                retried = [e async for e in run("retry", parent)]
+                self.assertEqual(retried[-1].type, "message.completed")
+                self.assertEqual(registry.provider.messages[1:], [{"role": "user", "content": "retry"}])
+
+    async def test_invalid_model_provider_failure_and_stop_preserve_entire_edited_history(self):
+        from src.modules.ai.repositories import InMemoryAiRepository
+        from src.modules.ai.schemas import AiRunRequest
+
+        repo, registry = InMemoryAiRepository(), FakeRegistry()
+        service = await configured_service(repo, registry)
+        async def run(**kwargs):
+            return [e async for e in service.stream_run(7, AiRunRequest(**kwargs))]
+        first = (await run(message="first"))[0]
+        chat = first.conversation_id
+        parent = first.data["user_message_id"]
+        await run(message="second", conversation_id=chat)
+        conversation = await repo.get_conversation(7, chat)
+        original = conversation.model_dump()
+        edit = dict(message="edited", conversation_id=chat, parent_message_id=parent)
+        rejected = await run(**edit, model_id="retired-model")
+        self.assertEqual([e.type for e in rejected], ["run.failed"])
+        self.assertNotIn("user_message_id", rejected[0].data)
+        self.assertEqual(conversation.model_dump(), original)
+
+        registry.provider = BrokenProvider()
+        failed = await run(**edit)
+        self.assertEqual([e.type for e in failed], ["run.started", "run.failed"])
+        self.assertTrue(failed[0].data["edit_pending"])
+        self.assertEqual(conversation.model_dump(), original)
+
+        registry.provider = FakeProvider()
+        stream = service.stream_run(7, AiRunRequest(**edit))
+        await anext(stream)
+        self.assertEqual((await anext(stream)).type, "content.delta")
+        await stream.aclose()
+        self.assertEqual(conversation.model_dump(), original)
+        success = await run(**edit)
+        self.assertEqual(success[0].message_id, success[-1].message_id)
+        self.assertEqual([m.blocks[0].text for m in conversation.messages], ["edited", "hello world"])
+
     async def test_regeneration_truncates_after_parent_without_duplicate_user_turn(self):
         from src.modules.ai.repositories import InMemoryAiRepository
         from src.modules.ai.schemas import AiRunRequest
@@ -741,9 +1004,10 @@ class AiServiceTests(unittest.IsolatedAsyncioTestCase):
         ]
         conversation_id = first_events[0].conversation_id
         before = await repository.get_conversation(7, conversation_id)
-        parent_id = before.messages[0].id
+        parent_id = first_events[0].data["user_message_id"]
+        self.assertEqual(parent_id, before.messages[0].id)
 
-        _regenerated = [
+        regenerated = [
             event
             async for event in service.stream_run(
                 7,
@@ -755,12 +1019,16 @@ class AiServiceTests(unittest.IsolatedAsyncioTestCase):
             )
         ]
 
+        self.assertEqual(regenerated[0].data["user_message_id"], parent_id)
+        edited = await service.edit_message(7, parent_id, "edited first")
+        events = [event async for event in service.stream_run(7, AiRunRequest(
+            conversation_id=conversation_id, parent_message_id=edited.id, message="edited first",
+        ))]
+        self.assertEqual(events[-1].type, "message.completed")
         detail = await repository.get_conversation(7, conversation_id)
         self.assertEqual([message.role for message in detail.messages], ["user", "assistant"])
-        self.assertEqual(
-            registry.provider.messages[1:],
-            [{"role": "user", "content": "first"}],
-        )
+        self.assertEqual(detail.messages[0].id, parent_id)
+        self.assertEqual(registry.provider.messages[1:], [{"role": "user", "content": "edited first"}])
 
     async def test_regeneration_rejects_mismatched_client_conversation_before_edit(self):
         from src.modules.ai.repositories import InMemoryAiRepository

@@ -49,6 +49,12 @@ function ChatInput() {
 
 `onSubmit` 成功后组件会清空正文、附件与命令；失败时会保留内容。宿主若需要显示可公开的错误信息，可抛出 `AiComposerSubmitError`，其他错误统一显示通用提示。
 
+## 附件
+
+宿主可通过 `attachmentMode(modelId)` 为每个模型返回 `'none'`、`'text'` 或 `'image'`。图片模式也允许文本。文件选择、粘贴和拖放共用校验。切换模型后保留原选择，遇到不兼容文件时提示移除或更换模型。限制和服务端校验见[普通聊天附件](../../apps/api/README.md#普通聊天附件)。
+
+传入 `files`、`onFilesChange` 可由宿主管理每段会话的未发送文件。组件不会把文件写入浏览器存储。宿主应区分确定拒绝和送达状态未知的请求，对后者重试时复用原请求编号。
+
 ## 语音模块
 
 默认适配器基于浏览器 `SpeechRecognition`/`webkitSpeechRecognition`，并在可用时通过 Permissions API 检查麦克风权限。宿主可用 `speechAdapter` 注入其他浏览器实现或自有语音服务；组件不会把录音或识别逻辑耦合到提交接口。

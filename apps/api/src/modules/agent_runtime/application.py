@@ -1,10 +1,11 @@
 """Formal run composition. Explicit host wiring; no production auto-admission."""
 
 import asyncio
+from contextlib import contextmanager
 from dataclasses import dataclass
 from threading import RLock
 
-from src.core.auth import AuthorizationDenied
+from src.core.auth import AuthorizationDenied, AuthorizationUnavailable
 from src.core.auth.session import SessionAuthenticator
 from .cleanup import finish_cleanup
 from .dispatcher import RunDispatcher
@@ -13,6 +14,16 @@ from .ledger import LedgerError, TERMINAL, digest, family_hash, uuid_text
 from .rpc import ExecutionAck
 from .run_view import RunView
 from .session_authorizer import RunAllowlistPolicy, RunSessionAuthorizer
+
+
+@contextmanager
+def _authorization_errors(denied='AGENT_ACTIVE_SESSION_REQUIRED'):
+    try:
+        yield
+    except AuthorizationUnavailable:
+        raise LedgerError('AGENT_RUNTIME_UNAVAILABLE') from None
+    except AuthorizationDenied:
+        raise LedgerError(denied) from None
 
 
 class RequestExists(LedgerError):
@@ -72,19 +83,14 @@ class RunApplication:
 
     def _authenticate(self, token):
         self._require_enabled()
-        try:
-            with self.ledger.unit_of_work() as uow:
-                principal = self.authenticator.authenticate(token, uow=uow)
-                self._public_policy(principal, uow)
-                return principal
-        except AuthorizationDenied:
-            raise LedgerError('AGENT_ACTIVE_SESSION_REQUIRED') from None
+        with _authorization_errors(), self.ledger.unit_of_work() as uow:
+            principal = self.authenticator.authenticate(token, uow=uow)
+            self._public_policy(principal, uow)
+            return principal
 
     def _public_policy(self, principal, uow, row=None):
-        try:
+        with _authorization_errors('AGENT_NOT_ALLOWLISTED'):
             return self.policy.admit(principal, uow) if row is None else self.policy(principal, row, uow)
-        except AuthorizationDenied:
-            raise LedgerError('AGENT_NOT_ALLOWLISTED') from None
 
     async def capabilities(self, token):
         authenticated = False
@@ -93,7 +99,7 @@ class RunApplication:
         if self.enabled():
             try:
                 def identify():
-                    with self.ledger.unit_of_work() as uow:
+                    with _authorization_errors(), self.ledger.unit_of_work() as uow:
                         return self.authenticator.authenticate(token, uow=uow)
                 principal = await self._sync(identify)
                 authenticated = True
@@ -101,8 +107,8 @@ class RunApplication:
                 await self._sync(self.ledger.ensure_capacity)
                 available = await self.available()
                 reason = None if available else 'AGENT_RUNTIME_UNAVAILABLE'
-            except (AuthorizationDenied, LedgerError) as error:
-                reason = getattr(error, 'code', 'AGENT_ACTIVE_SESSION_REQUIRED')
+            except LedgerError as error:
+                reason = error.code
             except Exception:
                 reason = 'AGENT_RUNTIME_UNAVAILABLE'
         return dict(enabled=available, mode='formal', local_validation=False,
@@ -171,7 +177,8 @@ class RunApplication:
             admission = context['accepted']
             if not admission.created:
                 raise RequestExists(admission.run['id'])
-            await self._sync(self.sessions.bind, admission.run, token)
+            with _authorization_errors():
+                await self._sync(self.sessions.bind, admission.run, token)
             self._require_enabled()
             with self._lock:
                 if len(self._leases) >= 128 or admission.run['id'] in self._leases:
@@ -277,26 +284,23 @@ class RunApplication:
 
     def _view(self, token, run_id, *, bound_owner=None):
         self._require_enabled()
-        try:
-            with self.ledger.unit_of_work() as uow:
-                if bound_owner is None:
-                    owner = self.authenticator.authenticate(token, uow=uow)
-                else:
-                    owner = bound_owner
-                # Serialize the run row and AI transcript read with completion.
-                # RC alone permits running + the newly committed answer, which
-                # would otherwise turn a successful SSE completion into failure.
-                row = self.ledger._owned(uow, owner.user_id, family_hash(owner), run_id, lock=True)
-                principal = (self.sessions(uow, row) if bound_owner is not None
-                             else self.authenticator.authenticate(token, uow=uow))
-                self._public_policy(principal, uow, row)
-                state = self.projection.project(uow, row, principal)
-                fresh = self.sessions(uow, row) if bound_owner is not None else self.authenticator.authenticate(token, uow=uow)
-                self._public_policy(fresh, uow, row)
-                self._require_enabled()
-                return state
-        except AuthorizationDenied:
-            raise LedgerError('AGENT_ACTIVE_SESSION_REQUIRED') from None
+        with _authorization_errors(), self.ledger.unit_of_work() as uow:
+            if bound_owner is None:
+                owner = self.authenticator.authenticate(token, uow=uow)
+            else:
+                owner = bound_owner
+            # Serialize the run row and AI transcript read with completion.
+            # RC alone permits running + the newly committed answer, which
+            # would otherwise turn a successful SSE completion into failure.
+            row = self.ledger._owned(uow, owner.user_id, family_hash(owner), run_id, lock=True)
+            principal = (self.sessions(uow, row) if bound_owner is not None
+                         else self.authenticator.authenticate(token, uow=uow))
+            self._public_policy(principal, uow, row)
+            state = self.projection.project(uow, row, principal)
+            fresh = self.sessions(uow, row) if bound_owner is not None else self.authenticator.authenticate(token, uow=uow)
+            self._public_policy(fresh, uow, row)
+            self._require_enabled()
+            return state
 
     async def view(self, token, run_id):
         await self.ready()
@@ -320,10 +324,8 @@ class RunApplication:
                     raise AuthorizationDenied('Active owner session required')
                 self._public_policy(fresh, uow, row)
                 return True
-            try:
+            with _authorization_errors():
                 self.ledger.erase_history(owner, run_id, authorize=authorize)
-            except AuthorizationDenied:
-                raise LedgerError('AGENT_ACTIVE_SESSION_REQUIRED') from None
         await self._sync(erase)
         return True
 

@@ -3,7 +3,7 @@
   "python": "3.12.13",
   "architecture": "aarch64",
   "libc": "glibc",
-  "poetry_lock_sha256": "80c770b8c36cd7e6214d6d64a704ef8a3512b761208ce97f2eb7a4c04254c1b2",
+  "poetry_lock_sha256": "6a4e8a04050d283963e39573942365637e4eff8eb24e8dd68fb829a89f4bc465",
   "roots": [
     "annotated-doc",
     "annotated-types",
@@ -17,7 +17,9 @@
     "httpx",
     "idna",
     "loguru",
+    "markdown-it-py",
     "orjson",
+    "pillow",
     "pydantic",
     "pydantic-core",
     "pygments",
@@ -189,6 +191,24 @@
       "source": "https://pypi.org/pypi/loguru/0.7.3/json"
     },
     {
+      "filename": "markdown_it_py-4.3.0-py3-none-any.whl",
+      "name": "markdown-it-py",
+      "version": "4.3.0",
+      "sha256": "7aa1511a46c39138de78d9eba92ce47e63124d8003fc98b3a351909e04239efa",
+      "size": 96951,
+      "kind": "wheel",
+      "source": "https://pypi.org/pypi/markdown-it-py/4.3.0/json"
+    },
+    {
+      "filename": "mdurl-0.1.2-py3-none-any.whl",
+      "name": "mdurl",
+      "version": "0.1.2",
+      "sha256": "84008a41e51615a49fc9966191ff91509e3c40b939176e643fd50a5c2196b8f8",
+      "size": 9979,
+      "kind": "wheel",
+      "source": "https://pypi.org/pypi/mdurl/0.1.2/json"
+    },
+    {
       "filename": "orjson-3.11.5-cp312-cp312-manylinux_2_17_aarch64.manylinux2014_aarch64.whl",
       "name": "orjson",
       "version": "3.11.5",
@@ -196,6 +216,15 @@
       "size": 132074,
       "kind": "wheel",
       "source": "https://pypi.org/pypi/orjson/3.11.5/json"
+    },
+    {
+      "filename": "pillow-12.3.0-cp312-cp312-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl",
+      "name": "pillow",
+      "version": "12.3.0",
+      "sha256": "d9c7f76c0673154f044e9d78c8655fb4213f6ca31a836df48b40fe5d187717b9",
+      "size": 6266838,
+      "kind": "wheel",
+      "source": "https://pypi.org/pypi/pillow/12.3.0/json"
     },
     {
       "filename": "pyasn1-0.6.1-py3-none-any.whl",

@@ -15,7 +15,7 @@ from datetime import datetime
 from threading import RLock
 from uuid import UUID
 
-from src.core.auth import AuthorizationDenied, Principal
+from src.core.auth import AuthorizationDenied, AuthorizationUnavailable, Principal
 from src.core.auth.session import SessionAuthenticator
 from .ledger import family_hash
 
@@ -107,6 +107,8 @@ class RunSessionAuthorizer:
                     raise _denied()
                 self._bindings[run_id] = _Binding(user_id, family, deadline, reference,
                                                   now + self._ttl, access_token)
+        except AuthorizationUnavailable:
+            raise
         except Exception:
             raise _denied() from None
 
@@ -131,6 +133,8 @@ class RunSessionAuthorizer:
                     raise _denied()
                 binding.token = current
             return principal
+        except AuthorizationUnavailable:
+            raise
         except Exception:
             raise _denied() from None
 
