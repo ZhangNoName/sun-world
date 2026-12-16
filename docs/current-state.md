@@ -1,5 +1,39 @@
 # Current State
 
+## 2026-12-13 宿主机直接部署
+
+GitHub main 和 Lighthouse main 均为 `729c5dbe8f34bec1d434a72af79c2f4bf9d8b26a`。本次按用户要求取消 Actions 镜像构建。旧 Docker 工作流与下文容器操作记录仅作历史参考，后续发布需要走宿主机流程。Stars 仍独立提供主域和 www。
+
+- Nginx 从 `/var/www/sun-world/releases/<完整提交号>` 提供前端，配置位于 `/etc/nginx/conf.d/sun-world-native.conf`，监听 127.0.0.1 的 8081 端口。文章 HTML 及 sitemap 通过本机 API 动态提供。博客公网与本机首页和构建清单逐字节一致。
+- `sun-world-api.service` 已启用，使用 `/etc/sun-world/start-blog-api`、独立 Python 3.12 环境和 `/home/lighthouse/.local/share/sun-world/releases/<完整提交号>`，监听 127.0.0.1 的 8000 端口。服务沿用服务器受保护的配置。私有媒体、审计及切换锁在 `/data/sun-world-private`。保留旧 systemd 单元禁用和旧定时器屏蔽。3 个历史站点容器均已删除。
+- 发布前 MySQL、MongoDB、PostgreSQL 与旧配置备份位于服务器受限目录 `/var/backups/sun-world-20261213`。旧表留存在独立回滚库。回退前应暂停写入，检查切换后更新的文章、图片、账号与聊天记录并按需合并，不能直接覆盖新数据。旧 API 不支持读取新版正文。未回填历史验证联系人。原始邮箱允许重复，冲突禁止自动关联，已验证邮箱仍唯一。
+- 已核验 8081 与公网博客首页、备案链接、清单、动态文章和站点地图，以及本机和公网 API 就绪。访客模型目录为空，未使用真实用户登录或发送模型请求。
+
+## 2026-12-13 本地变更的发布前置条件
+
+以下仅适用于开发分支 `zxy/dsh-platform-foundation`，线上状态沿用下方最近一次核验记录。
+
+- [后台运营总览和评论审核](../apps/api/README.md#后台运营总览和评论审核)依赖 `blog_comments.review_version` 和 `idx_blog_publications`。先备份并完成全量迁移，更新全部 API 后再切换 Web。混合版本期间暂停审核。回滚旧 API 时同步回滚 Web，保留新增列与索引。读者评论区保持关闭。进程阈值仅代表查询时的观测，不能据此判断持续告警已恢复。
+- 写作、恢复和旧版更新接口都依赖完整 MySQL 迁移。发布 API 前须核对 `blog.revision`、`blog_drafts`、`blog_history`，限定身份迁移不能创建业务表。先备份 MySQL，再备份 MongoDB 旧正文和版本集合。步骤见 [API 说明](../apps/api/README.md#私人草稿与发布)。
+- 归档与定时发布需要 `blog.archived_at`、草稿排期字段、`idx_blog_archived`、`idx_blog_drafts_due`。仅正式 API 容器设置 `BLOG_SCHEDULER_ENABLED=1`，切换锁释放后可以处理过期任务。回滚再启用前应核对遗留排期。文章删除要求版本号，旧管理页需要更新。详见[归档和定时发布](../apps/api/README.md#归档和定时发布)。
+- [文章图片库](../apps/api/README.md#文章图片库)依赖 `blog_media`、`blog_draft_media`、`blog_body_media` 和所有 API 实例共享的持久化私有目录 `BLOG_MEDIA_DIR=/data/blog/private-media`。上线前确认挂载、写权限、代理上传限制和备份。禁止直接映射为静态目录。旧版读端无法显示新插图。
+- 普通聊天需先迁移 `ai_conversations.is_archived` 和 `idx_ai_conversations_history`，确认 `history_revision` 已就绪。旧版 API 将归档聊天列回所属用户的默认列表。删除是软删除，见[普通聊天历史](../apps/api/README.md#普通聊天历史)。
+- [普通聊天附件](../apps/api/README.md#普通聊天附件)依赖 `ai_message_attachments` 和模型目录、个人配置的 `supports_images`。先备份并完成全量迁移，核对代理上传和数据库包大小。旧 API 不支持读取和清理原件。图片输入默认关闭，上线前逐个验证真实模型端点。勿记录文件请求体。
+- [普通聊天运行统计](../apps/api/README.md#普通聊天运行统计)需要完整迁移 `ai_run_outcomes` 和三个索引。新旧进程并行期间只统计新版写入，旧数据不回填。上线核对所有进程使用同一数据库、时钟同步与写入告警，再用管理员身份检查总览、失败翻页和日志筛选。回滚保留表，旧接口仍有进程指标，近 24 小时面板将不可用。
+- [画布项目](reviews/2026-12-12-project-review.md#第六轮本机画布项目)入口为 `/canvas?view=projects`。`/canvas` 继续打开默认画布，新项目使用 `/canvas?doc=<UUID>`。画布连同名称按编号保存在当前站点的浏览器存储中，同一浏览器配置内不按登录账号隔离。清理站点数据或迁移域名前先导出 JSON。旧 Web 客户端不检查跨窗口版本，升级后先刷新旧页面，回滚时旧客户端只能直接打开默认画布。
+- Web 打包只保留当前工具使用的画布光标样式，独立编辑器库保留完整光标集。增加钢笔、铅笔、十字线或横纵移动工具时，同步核对 `apps/web/vite.config.ts` 中的 CSS 筛选和体积检查。
+- 文章编辑与预览共用常用语法集，补充 TSX、JSX 和 Nginx，其他未注册语言按纯文本显示。增加语法时在共享预览组件注册并核对写作页和阅读页，保持编辑器按需加载。前端预算仍为 JS 1,360 KiB、CSS 50 KiB，均按全量 gzip 计。
+- 普通 Web 构建不请求线上文章。指定 `SUN_WORLD_SSG_API_BASE_URL` 才生成文章快照。上线时仍应核验 API 动态正文、撤稿行为和真实文章站点地图，见[发布及回滚手册](../deploy/frontend/README.md)。
+- 邮箱找回依赖现有 SMTP、Redis 与已验证联系方式。上线前使用受控邮箱核实投递和更改后的登录行为。未启用真实邮件投递、评论区和新的 Agent 写入能力。
+
+## 2026-11-19 博客域名与发布入口复核
+
+Lighthouse 的 Nginx 将 `blog.sunworld.site` 转发到 `127.0.0.1:8081`，对应 Docker 容器 `my-frontend` 的 80 端口。主域名和 www 提供 Stars，使用独立静态目录。只读核对时，博客公网首页、构建清单与运行容器相符，旧的每日部署 timer 为 inactive/masked。这次核对更新了下文 11 月 12 日的待确认记录。
+
+当前分支的工作流已改为在切换前核对博客归属，切换后从本机与博客公网检查候选镜像对应的清单和首页，再解除前端回滚保护。API 增加博客的精确浏览器来源。修复与验证边界见[审查复验](reviews/2026-11-19-project-review.md#修复复验)。本轮未发布生产版本。
+
+同日只读核实旧主域名的文章路径和带 id 的查询链接仍会跳转至博客子域名，www 的文章路径也可访问。当前工作区已将新文章的 canonical、结构化数据和 sitemap 统一到博客子域名，历史问答引用继续解析到同一篇站内文章。见 [P2 逐项复验](reviews/2026-11-19-project-review.md#p2-逐项复验)。
+
 2026-11-17补A的[旧适配公开边界](development/adapter-public-boundary.md)：全src门禁200源、非组合根私有业务入边11→0，唯一组合根六私有装配边；identity/files新public、原类/归一化/存储身份保持，AI只读metrics getter不导出可变collector/仓储/router，惰性组合根返回原AI路由并保legacy→v1顺序，SQL兼容别名移除后检查归属repository。19源树775aa9b132c49053d048c7d2e0a1ce613449b552，API1059/71.057秒、native17/3.187、原24/16.953、Mac SDK三库六合成34.281秒、独立20/3/3及root41真树CLI通过；root-star静态假绿保红修拒，fresh JSON/Prettier误比仅修测试，原OpenAPI/catalog字节不变。见[实证](evaluations/adapter-public-boundary-2026-11-17/README.md)。Linux236源/283payload十二生产变动绑定、原49/9/5/SDK6合成过supplier0/legacyfalse，原67资产与SDK封包不变无重封；新上传/装配HTTP在Mac而非guest。四可定位DB根/成功SDK根/VM回收，旧live/三失败根保留；原80/123/main210加1删/服务与UI/素材失败保持。博客03三段同题/原图/双尺寸明暗过未发布，无Web源变不重跑Web/Worker整套。仅中文本地保存，无push/deploy/pub/代理/付费；间接Auth/controller/type/任意反射、完整grant与原生产门槛未完成，A/P1/A–D继续待。
 
 2026-11-17补A的[后端导入边界](development/module-import-boundary.md)：全API198源盘点后，AST门禁自动扫九业务目录89+core25，四私有直接边与一组合根回流迁为公开facade及显式registry注入；SSE原对象/原两工具v1与OpenAPI/catalog字节保持。API1048/57.144秒、真实能力17/3.163、原stack24/17.240、Mac固定SDK三库mTLS六合成34.368秒、checker15/root27真树CLI及独立review过，见[实证](evaluations/module-import-boundary-2026-11-17/README.md)。开发五类静态假绿均保红修绿；旧native patch工厂测试改正确注入并补真实HTTP503；首次SDK runtime误在HOME被原守卫拒，迁自有目录后通过，不改原失败ACK。Linux234源/281payload仅七生产文件变，原49/9/5/三库SDK6过supplier0/legacyfalse，67资产/SDK封包全同无需重封，新15/17不冒称guest。门禁只证明modules/core直接边，11适配私有及旧Auth/controller/type间接依赖仍待，非全仓或Python沙箱。博客03同题双尺寸明暗过未发布，7可定位DB根/自有SDK根/VM回收、旧根及新失败TLS证据根保留；原服务/80/123/main210加1删保持。无Web生产源/契约变化不重跑完整Web/Worker，原UI/素材失败不动；中文本地保存，无push/deploy/pub/代理/付费复跑，A/P1/A–D未完成。
@@ -632,8 +666,7 @@ to the monorepo Docker image by the deploy workflow:
 - Backend production source path today: `/home/lighthouse/blog/sun-world/apps/api`
 - Backend monorepo source path: `/home/lighthouse/blog/sun-world/apps/api`
 - Backend monorepo source exposes `/readyz` for dependency readiness; the
-  deploy workflow verifies `/healthz` locally and through
-  `https://api.sunworld.site/healthz`.
+  updated deploy workflow checks HTTP 200 and JSON status `ready` at local and public `/readyz`.
 - GitHub Actions is consolidated into one pipeline in
   `.github/workflows/deploy.yml`. Pull requests and non-documentation `main`
   pushes run `detect-changes` first, then split quality jobs by changed target.
@@ -723,14 +756,10 @@ to the monorepo Docker image by the deploy workflow:
   `python -m src.database.mysql.schema_migration --mode apply` from the new API
   image first, so missing MySQL application tables/columns can be created
   conservatively. It then starts a short-lived `sun-world-api-candidate`
-  container with `BLOG_PORT=18000` on the host network and verifies `/healthz`.
-  After the candidate passes, the workflow stops and disables
-  `blog-api.service`, starts the persistent `sun-world-api` container with
-  `BLOG_PORT=8000` on the host network, and verifies both
-  `http://127.0.0.1:8000/healthz` and
-  `https://api.sunworld.site/healthz`. If the production container health check
-  fails, the workflow removes the container and attempts to re-enable/start
-  `blog-api.service` as rollback. During schema apply and runtime, the deploy
+  container with `BLOG_PORT=18000` and checks dependency readiness. Full deployment
+  preserves the previous Docker API container until local and public readiness
+  and blog release verification pass. On failure the trap restores the recorded
+  previous container and image. During schema apply and runtime, the deploy
   job mounts `/home/lighthouse/.config/blog_end` read-only and, when it exists,
   the legacy backend `src/conf` directory read-only into `/app/src/conf` so the
   container can read the same production config without printing secrets.

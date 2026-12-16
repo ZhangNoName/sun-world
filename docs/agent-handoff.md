@@ -2,7 +2,11 @@
 
 ## 当前工作
 
-2026-11-19，开发分支为 `zxy/dsh-platform-foundation`，本次工作为项目审查收尾。各优先级的逐项复验、根检查结果及发布状态见[分支交接](handoff/branches/zxy-dsh-platform-foundation.md)。
+2026-12-13，已按用户要求将 `729c5dbe` 部署到生产，宿主机 Nginx 和 systemd 运行，旧容器已移除。以[当前运行记录](current-state.md#2026-12-13-宿主机直接部署)为准。八轮开发仍暂停，详见[分支交接](handoff/branches/zxy-dsh-platform-foundation.md)。
+
+发布前记录见下文。
+
+2026-12-13，开发分支 `zxy/dsh-platform-foundation` 已在本地完成[第八轮后台运营总览和评论审核](reviews/2026-12-12-project-review.md#第八轮后台运营总览和评论审核)，按用户要求在本轮后暂停。此前完成普通聊天历史、附件和运行统计、文章归档与排期、写作图片库和本机画布项目。当时尚未发布。发布前核对[完整数据库迁移与运行条件](current-state.md)。验证记录、未发布稿件和未完成范围见[分支交接](handoff/branches/zxy-dsh-platform-foundation.md)。
 
 ## 最近确认的运行状态
 
