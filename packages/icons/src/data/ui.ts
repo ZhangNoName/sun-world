@@ -170,6 +170,16 @@ export const uiIcons = {
     viewBox: '0 0 24 24',
     nodes: [['path', { d: 'm9 18 6-6-6-6' }]],
   },
+  maximize: {
+    name: 'maximize',
+    viewBox: '0 0 24 24',
+    nodes: [['path', { d: 'M14 4h6v6m0-6-7 7M10 20H4v-6m0 6 7-7' }]],
+  },
+  minimize: {
+    name: 'minimize',
+    viewBox: '0 0 24 24',
+    nodes: [['path', { d: 'M20 10h-6V4m0 6 7-7M4 14h6v6m0-6-7 7' }]],
+  },
   x: {
     name: 'x',
     viewBox: '0 0 24 24',

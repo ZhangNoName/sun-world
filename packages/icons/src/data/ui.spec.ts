@@ -24,6 +24,8 @@ describe('ui icon data', () => {
         'thumbs-up',
         'thumbs-down',
         'refresh-cw',
+        'maximize',
+        'minimize',
         'file-pdf',
         'file-code',
         'file-spreadsheet',

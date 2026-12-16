@@ -406,6 +406,7 @@ const requestHandler = <T>(
         resolve(res.data as T)
       })
       .catch((error) => {
+        if (axios.isCancel(error)) return reject(error)
         trackApiError(error, {
           method,
           url,

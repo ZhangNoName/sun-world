@@ -95,8 +95,13 @@ describe('HTTP auth recovery', () => {
     const axios = (await import('axios')).default
     const { toast } = await import('@sun-world/ui/toast')
     vi.mocked(toast.error).mockClear()
+    vi.mocked(toast.warning).mockClear()
+    const { request } = await import('./http')
     const canceled = new axios.CanceledError('canceled')
     await expect(rejectResponse(canceled)).rejects.toBe(canceled)
+    harness.post.mockRejectedValueOnce(canceled)
+    await expect(request.post('/test')).rejects.toBe(canceled)
+    expect(toast.warning).not.toHaveBeenCalled()
     expect(toast.error).not.toHaveBeenCalled()
   })
 

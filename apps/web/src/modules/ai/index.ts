@@ -11,13 +11,11 @@ export const aiModule: AppModule = {
   routes: [
     {
       path: '/aigc/blog-qa',
-      lazy: () =>
-        import('./pages/BlogQaPage').then((module) => ({
-          Component: module.BlogQaPage,
-        })),
+      lazy: page,
       meta: {
         module: 'ai',
         title: '博客问答 - Sun World',
+        className: 'ai-chat-page-wrapper',
         hideFooter: true,
         hideHeader: true,
       },

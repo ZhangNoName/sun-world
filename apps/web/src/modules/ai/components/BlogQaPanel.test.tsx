@@ -3,7 +3,8 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { ThemeProvider } from '@/shared/design/theme'
 import { useBlogQa } from '../hooks/useBlogQa'
-import { BlogQaPage } from './BlogQaPage'
+import { BlogQaWidget } from '../BlogQaWidget'
+import BlogQaPanel from './BlogQaPanel'
 import {
   fetchLocalArticle,
   normalizeBlogQaRun,
@@ -21,7 +22,7 @@ function renderPage(entry = '/aigc/blog-qa') {
   return render(
     <MemoryRouter initialEntries={[entry]}>
       <ThemeProvider>
-        <BlogQaPage />
+        <BlogQaPanel />
       </ThemeProvider>
     </MemoryRouter>
   )
@@ -49,7 +50,7 @@ function state() {
     deleteHistory: vi.fn(),
   }
 }
-describe('BlogQaPage', () => {
+describe('BlogQaPanel', () => {
   it('requires the local test account before allowing a question', async () => {
     const value = state()
     mockedHook.mockReturnValue(value)
@@ -221,4 +222,93 @@ describe('BlogQaPage', () => {
     expect(screen.getByRole('button', { name: '刷新状态' })).toBeDisabled()
     expect(screen.getByLabelText('你想了解什么？')).toBeDisabled()
   })
+})
+
+describe('BlogQaWidget', () => {
+  function renderWidget(path: string) {
+    mockedHook.mockReturnValue(state())
+    return render(
+      <MemoryRouter initialEntries={[path]}>
+        <BlogQaWidget />
+      </MemoryRouter>
+    )
+  }
+
+  it.each(['/', '/home', '/blog/41', '/aigc'])(
+    'waits to load questions on %s and keeps the draft when minimized',
+    async (path) => {
+      const user = userEvent.setup()
+      mockedHook.mockClear()
+      renderWidget(path)
+      const trigger = screen.getByRole('button', { name: '问问博客' })
+      expect(mockedHook).not.toHaveBeenCalled()
+      await user.click(trigger)
+      const input = await screen.findByRole('textbox', {
+        name: '你想了解什么？',
+      })
+      await user.type(input, '文章引用')
+      await user.keyboard('{Escape}')
+      expect(screen.queryByRole('dialog')).toBeNull()
+      expect(trigger).toHaveFocus()
+      await user.click(trigger)
+      expect(screen.getByRole('textbox')).toHaveValue('文章引用')
+      await user.click(screen.getByRole('button', { name: '收起博客问答' }))
+      expect(screen.queryByRole('dialog')).toBeNull()
+    }
+  )
+
+  it('keeps the same question and answer while resizing and reopens compact', async () => {
+    const user = userEvent.setup()
+    const record = formalContract.cases[0]
+    const run = normalizeBlogQaRun(record.get.body.data)
+    mockedHook.mockReturnValue({
+      ...state(),
+      capabilities: record.capabilities.body.data as BlogQaCapabilities,
+      user: { user_id: 7, display_name: '站点账号' },
+      run,
+    })
+    render(
+      <MemoryRouter initialEntries={['/aigc/blog-qa']}>
+        <BlogQaWidget />
+      </MemoryRouter>
+    )
+    const input = await screen.findByRole('textbox')
+    await user.type(input, '继续提问')
+    const resize = screen.getByRole('button', { name: '放大并居中' })
+    await user.click(resize)
+    expect(screen.getByRole('dialog')).toHaveAttribute('data-view', 'expanded')
+    expect(screen.getByText(run.answer!)).toBeVisible()
+    expect(screen.getByRole('textbox')).toBe(input)
+    await user.click(screen.getByRole('button', { name: '还原到右下角' }))
+    expect(screen.getByRole('dialog')).toHaveAttribute('data-view', 'compact')
+    expect(input).toHaveValue('继续提问')
+    await user.click(resize)
+    await user.keyboard('{Escape}')
+    await user.click(screen.getByRole('button', { name: '问问博客' }))
+    expect(screen.getByRole('dialog')).toHaveAttribute('data-view', 'compact')
+    expect(input).toHaveValue('继续提问')
+  })
+
+  it('opens the original link and closes with the header button', async () => {
+    vi.mocked(fetchLocalArticle).mockResolvedValue({
+      id: 1,
+      title: '本地参考文章',
+      content: '测试正文',
+    })
+    renderWidget('/aigc/blog-qa?article=1')
+    expect(await screen.findByText('测试正文')).toBeVisible()
+    expect(
+      await screen.findByRole('dialog', { name: '问问博客' })
+    ).toBeVisible()
+    await userEvent.click(screen.getByRole('button', { name: '关闭博客问答' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it.each(['/login', '/canvas', '/write', '/manage'])(
+    'does not cover %s',
+    (path) => {
+      renderWidget(path)
+      expect(screen.queryByRole('button', { name: '问问博客' })).toBeNull()
+    }
+  )
 })

@@ -1,9 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
-import { Button, buttonVariants } from '@sun-world/base-ui/button'
+
+import { SunIcon } from '@sun-world/icons/react'
+import { SwButton as Button } from '@sun-world/ui/sw-button'
 import { Label } from '@sun-world/base-ui/label'
 import { Textarea } from '@sun-world/base-ui/textarea'
-import { ThemeSwitch } from '@/components/ThemeSwitch'
+
 import {
   blogQaMessage,
   blogQaMode,
@@ -11,7 +13,6 @@ import {
   type LocalArticle,
 } from '../blog-qa-api'
 import { useBlogQa } from '../hooks/useBlogQa'
-import './blog-qa.css'
 
 const localExamples = [
   '博客问答怎样核对参考来源？',
@@ -27,8 +28,9 @@ const statuses = {
   interrupted: '运行已中断，请重新提问',
 }
 
-export function BlogQaPage() {
+export default function BlogQaPanel() {
   const qa = useBlogQa()
+  const input = useRef<HTMLTextAreaElement>(null)
   const mode = blogQaMode(qa.capabilities)
   const realSession = mode === 'formal' || mode === 'site'
   const fixtures = mode === 'fixtures'
@@ -81,15 +83,20 @@ export function BlogQaPage() {
       void qa.deleteHistory(qa.run.id)
   }
 
+  const needsLogin = realSession && !qa.user
+  const loginRequired = needsLogin && reason === 'active_session_required'
+  const canSubmit = Boolean(
+    mode &&
+    qa.user &&
+    qa.capabilities?.enabled &&
+    !isDeletingHistory &&
+    !running &&
+    question.trim()
+  )
   return (
-    <main className="blog-qa-page">
-      <header className="blog-qa-header">
-        <Link to="/aigc">← 普通 AI 对话</Link>
-        <ThemeSwitch />
-      </header>
-      <section aria-labelledby="blog-qa-title" className="blog-qa-main">
-        <h1 id="blog-qa-title">问问博客</h1>
-        <p>根据本站公开文章回答，参考链接可查看原文。</p>
+    <>
+      <div className="blog-qa-body">
+        {!qa.capabilities && !qa.error && <p role="status">正在连接…</p>}
         {fixtures && qa.capabilities && (
           <div className="blog-qa-notice" role="note">
             <strong>本地验证环境</strong>
@@ -97,88 +104,45 @@ export function BlogQaPage() {
             <span>模型：{qa.capabilities.model}</span>
           </div>
         )}
-        {realSession && qa.capabilities?.enabled && qa.capabilities.model && (
-          <p>模型：{qa.capabilities.model}</p>
+        {qa.user && (
+          <div className="blog-qa-account">
+            <span>{qa.user.display_name}</span>
+            {realSession && qa.capabilities?.enabled && (
+              <small>{qa.capabilities.model}</small>
+            )}
+            <Button size="sm" variant="ghost" onClick={() => void qa.logout()}>
+              {realSession ? '退出登录' : '退出测试账号'}
+            </Button>
+          </div>
         )}
         {qa.error && <p role="alert">{qa.error}</p>}
         {qa.historyDeletionStatus === 'deleted' && (
           <p role="status">已删除此问答</p>
         )}
-        {qa.capabilities && !qa.capabilities.enabled && (
+        {qa.capabilities && !qa.capabilities.enabled && !loginRequired && (
           <p role="status">{availabilityMessage}</p>
         )}
         {fixtures && !qa.user && (
           <Button onClick={() => void qa.login()}>使用本地测试账号</Button>
         )}
-        {realSession && !qa.user && (
-          <Link
-            to="/login?return_to=%2Faigc%2Fblog-qa"
-            className={buttonVariants()}
-          >
-            登录后提问
-          </Link>
-        )}
-        {qa.user && (
-          <div className="blog-qa-account">
-            <span>{qa.user.display_name}</span>
-            <Button variant="ghost" onClick={() => void qa.logout()}>
-              {realSession ? '退出登录' : '退出测试账号'}
-            </Button>
-          </div>
-        )}
-        <form
-          onSubmit={(event) => {
-            event.preventDefault()
-            void qa.send(question)
-          }}
-        >
-          <Label htmlFor="blog-qa-question">你想了解什么？</Label>
-          <Textarea
-            id="blog-qa-question"
-            value={question}
-            maxLength={2000}
-            rows={4}
-            placeholder="例如：博客问答怎样核对参考来源？"
-            onChange={(event) => setQuestion(event.target.value)}
-            disabled={running || isDeletingHistory}
-          />
-          <div className="blog-qa-actions">
-            {running ? (
+        {mode && !qa.run && !running && (
+          <div className="blog-qa-examples" aria-label="示例问题">
+            <p>试试这样问</p>
+            {examples.map((text) => (
               <Button
-                type="button"
+                key={text}
                 variant="outline"
-                onClick={() => void qa.stop()}
+                onClick={() => {
+                  setQuestion(text)
+                  input.current?.focus()
+                }}
               >
-                停止回答
+                {text}
+                <SunIcon name="arrow" />
               </Button>
-            ) : (
-              <Button
-                type="submit"
-                disabled={
-                  !mode ||
-                  !qa.user ||
-                  !qa.capabilities?.enabled ||
-                  isDeletingHistory ||
-                  !question.trim()
-                }
-              >
-                开始提问
-              </Button>
-            )}
+            ))}
           </div>
-        </form>
-        <div className="blog-qa-examples" aria-label="示例问题">
-          {examples.map((text) => (
-            <Button
-              key={text}
-              variant="outline"
-              disabled={running || isDeletingHistory}
-              onClick={() => setQuestion(text)}
-            >
-              {text}
-            </Button>
-          ))}
-        </div>
+        )}
         {qa.run && (
           <section
             className="blog-qa-answer"
@@ -239,8 +203,54 @@ export function BlogQaPage() {
             </p>
           </article>
         )}
-      </section>
-    </main>
+      </div>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault()
+          if (canSubmit) void qa.send(question)
+        }}
+      >
+        <Label className="sr-only" htmlFor="blog-qa-question">
+          你想了解什么？
+        </Label>
+        <Textarea
+          id="blog-qa-question"
+          ref={input}
+          value={question}
+          maxLength={2000}
+          rows={2}
+          placeholder="你想了解什么？"
+          onChange={(event) => setQuestion(event.target.value)}
+          disabled={running || isDeletingHistory}
+        />
+        {needsLogin && (
+          <Link
+            to="/login?return_to=%2Faigc%2Fblog-qa"
+            className="blog-qa-login"
+          >
+            登录后提问
+          </Link>
+        )}
+        {running && (
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => void qa.stop()}
+          >
+            停止回答
+          </Button>
+        )}
+        {!running && !loginRequired && (
+          <Button
+            type="submit"
+            size="icon"
+            aria-label="开始提问"
+            disabled={!canSubmit}
+          >
+            <SunIcon name="send" />
+          </Button>
+        )}
+      </form>
+    </>
   )
 }
-export default BlogQaPage

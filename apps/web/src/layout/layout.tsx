@@ -14,6 +14,7 @@ import LanguageSwitch from '@/components/LanguageSwitch'
 import ThemeSwitch from '@/components/ThemeSwitch'
 import i18n from '@/i18n'
 import { useDeviceStore } from '@/store/tg'
+import { BlogQaWidget } from '@/modules/ai/BlogQaWidget'
 import type { RouteMeta } from '@/modules/types'
 import { BackToTopButton } from './BackToTopButton'
 import Footer from './footer'
@@ -93,6 +94,7 @@ export function AppLayout() {
               <Outlet />
             </Suspense>
           </div>
+          <BlogQaWidget />
           {showBackToTop ? (
             <BackToTopButton resetKey={location.pathname} />
           ) : null}
@@ -177,6 +179,7 @@ export function AppLayout() {
             ))}
           </nav>
         )}
+        <BlogQaWidget />
         {showBackToTop ? (
           <BackToTopButton resetKey={location.pathname} />
         ) : null}
