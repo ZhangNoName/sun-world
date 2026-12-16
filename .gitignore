@@ -64,6 +64,7 @@ apps/api/src/conf/local.override.yaml
 apps/api/uploads/
 apps/api/runtime/
 apps/api/data/audit-logs/
+/data/audit-logs/
 
 # Local-only app config and certificates
 apps/web/src/constant.ts
