@@ -1,0 +1,69 @@
+<div class="markdown_views prism-atom-one-dark" id="content_views">
+
+<h3><a id="1_Monorepo__0"></a>1. Monorepo 架构背景</h3>
+<h4><a id="11__Monorepo_2"></a>1.1 什么是 Monorepo？</h4>
+<p>Monorepo（Monolithic Repository，单体代码仓库）是一种代码管理方式，即将多个相关的项目存储在同一个代码仓库中，而不是为每个项目创建独立的仓库。它适用于大规模项目或多个子项目共用依赖的情况，例如大型前端项目、微前端架构或前后端共存的系统。</p>
+<h4><a id="12_Monorepo__5"></a>1.2 Monorepo 的优势</h4>
+<ul><li><strong>共享依赖</strong>：所有子项目可以共用相同的依赖项，减少重复安装。</li><li><strong>统一管理</strong>：统一的代码风格、CI/CD 以及版本控制策略。</li><li><strong>更好的代码复用</strong>：子项目之间可以共享模块，提高开发效率。</li><li><strong>更容易维护</strong>：可以更方便地进行代码重构，提升代码质量。</li></ul>
+<h4><a id="13__Monorepo__11"></a>1.3 常见的 Monorepo 工具</h4>
+<p>目前，主流的 Monorepo 管理工具包括：</p>
+<ul><li><strong>Lerna</strong>：较早期的 Monorepo 解决方案，配合 npm/yarn/pnpm 使用。</li><li><strong>Nx</strong>：一个强大的 Monorepo 管理工具，适用于前后端大型项目。</li><li><strong>Turborepo</strong>：由 Vercel 开发的 Monorepo 解决方案，优化了依赖管理和构建速度。</li><li><strong>pnpm workspaces</strong>：pnpm 提供的原生 Monorepo 支持，适用于 Vite、Vue、React 等现代前端框架。</li></ul>
+<h3><a id="2_Monorepo__18"></a>2. Monorepo 中的依赖管理问题</h3>
+<p>在 Monorepo 结构下，依赖管理与普通的单项目模式有所不同。通常采用 <strong>pnpm workspaces</strong> 进行依赖管理。</p>
+<h4><a id="21_pnpm_workspaces__22"></a>2.1 pnpm workspaces 结构示例</h4>
+<p>假设你的 Monorepo 目录结构如下：</p>
+<pre><code>project-root/
+├── apps/
+│   ├── web/  # 前端 Vue 项目
+│   ├── api/  # 后端 FastAPI 项目
+│   └── admin/ # 后台管理系统
+├── packages/
+│   ├── ui/   # 共享 UI 组件
+│   ├── utils/ # 共享工具函数
+│   └── config/ # 配置文件
+├── package.json
+├── pnpm-workspace.yaml
+└── tsconfig.base.json
+</code></pre>
+<p>其中 <code>pnpm-workspace.yaml</code> 需要正确配置 workspace 作用域：</p>
+<pre><code class="prism language-yaml"><span class="token key atrule">packages</span><span class="token punctuation">:</span>
+  <span class="token punctuation">-</span> <span class="token string">"apps/*"</span>
+  <span class="token punctuation">-</span> <span class="token string">"packages/*"</span>
+</code></pre>
+<h4><a id="22__48"></a>2.2 依赖安装问题及解决方案</h4>
+<h5><a id="_1_Monorepo__50"></a>问题 1：依赖默认安装到 Monorepo 根目录</h5>
+<p>当你在 Monorepo 根目录执行 <code>pnpm install vue-router</code> 时，pnpm 可能会报错：</p>
+<pre><code> ERR_PNPM_ADDING_TO_ROOT  Running this command will add the dependency to the workspace root, which might not be what you want.
+</code></pre>
+<h5><a id="_57"></a>解决方案</h5>
+<p>如果 <code>vue-router</code> 只用于 <code>apps/web</code> 项目，而不是整个 Monorepo，正确的做法是：</p>
+<pre><code class="prism language-bash"><span class="token builtin class-name">cd</span> apps/web
+<span class="token function">pnpm</span> <span class="token function">add</span> vue-router
+</code></pre>
+<p>这样 <code>vue-router</code> 只会安装到 <code>apps/web</code> 目录下，而不会污染其他子项目。</p>
+<h5><a id="_2_67"></a>问题 2：如何让多个子项目共享依赖？</h5>
+<p>如果多个子项目都依赖 <code>vue-router</code>，你可以在 Monorepo 根目录的 <code>package.json</code> 里添加 <code>dependencies</code> 或 <code>peerDependencies</code>：</p>
+<pre><code class="prism language-json"><span class="token punctuation">{<!-- --></span>
+  <span class="token string-property property">"dependencies"</span><span class="token operator">:</span> <span class="token punctuation">{<!-- --></span>
+    <span class="token string-property property">"vue-router"</span><span class="token operator">:</span> <span class="token string">"^4.2.0"</span>
+  <span class="token punctuation">}</span>
+<span class="token punctuation">}</span>
+</code></pre>
+<p>然后在根目录运行：</p>
+<pre><code class="prism language-bash"><span class="token function">pnpm</span> <span class="token function">install</span>
+</code></pre>
+<h5><a id="_3_Monorepo__84"></a>问题 3：如何强制安装依赖到 Monorepo 根目录？</h5>
+<p>如果你 <strong>确实</strong> 需要在 Monorepo 根目录安装 <code>vue-router</code>，可以使用 <code>-w</code> 选项：</p>
+<pre><code class="prism language-bash"><span class="token function">pnpm</span> <span class="token function">add</span> vue-router <span class="token parameter variable">-w</span>
+</code></pre>
+<p>但通常不推荐这样做，除非 <code>vue-router</code> 需要在整个 Monorepo 中共享。</p>
+<h5><a id="_4_pnpm__Monorepo__93"></a>问题 4：如何跳过 pnpm 的 Monorepo 依赖检查？</h5>
+<p>如果你遇到 <code>ERR_PNPM_ADDING_TO_ROOT</code>，并且你确定要安装依赖到根目录，可以修改 <code>.npmrc</code> 配置：</p>
+<pre><code class="prism language-bash"><span class="token function">pnpm</span> config <span class="token builtin class-name">set</span> ignore-workspace-root-check <span class="token boolean">true</span>
+</code></pre>
+<p>然后再执行 <code>pnpm add vue-router</code>。</p>
+<h3><a id="3__102"></a>3. 结论</h3>
+<p>在 Monorepo 项目中，正确的依赖管理方式可以避免冗余安装和不必要的冲突。一般来说：</p>
+<ul><li><strong>如果依赖仅供某个子项目使用</strong>，应该在该子项目目录下运行 <code>pnpm add package-name</code>。</li><li><strong>如果依赖需要多个子项目共享</strong>，可以放入根目录 <code>package.json</code> 的 <code>dependencies</code> 或 <code>peerDependencies</code>。</li><li><strong>如果必须安装到根目录</strong>，可以使用 <code>-w</code> 选项，但要确保不会影响其他子项目。</li></ul>
+<p>通过合理的依赖管理，可以让 Monorepo 项目更加高效、稳定。</p>
+</div>

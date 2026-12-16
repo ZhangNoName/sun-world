@@ -1,0 +1,51 @@
+<div class="markdown_views prism-atom-one-dark" id="content_views">
+
+<h3><a id="1_0"></a>1、简介</h3>
+<p>monorepo主要是将多个项目的代码放到一个文件夹中，便于同时管理、开发。一个monorepo仓库可以包含多个项目，也可以包含多个项目的不同模块，同一个项目拆分为不同模块不仅可以方便团队进行管理，也方便不同团队、不同项目之间多次复用，在多个系统中实现样式及标准的统一。目前来说比较流行。</p>
+<h3><a id="2monorepo_4"></a>2、搭建monorepo</h3>
+<p>首先，要有一个包管理工具，可以随意选择npm、pnpm、yarn、lerna、nx、rush等。注意使用npm安装包时切换镜像源，否则会很慢。但这些都无所谓。<br/> 其次，新建一个文件夹并进行初始化，初始化的目的是在当前文件夹下添加package.json，在根目录下规定当前的环境名称(workspace)，方式有两种，一种是新建pnpm-workspace.yaml，一种是直接在package.json中配置workspace字段</p>
+<pre><code class="prism language-javascript"><span class="token comment">// pnpm-workspace.yaml内容 https://juejin.cn/post/7145010706063523854</span>
+
+<span class="token literal-property property">packages</span><span class="token operator">:</span>
+  <span class="token operator">-</span> <span class="token string">"packages/*"</span>
+
+<span class="token comment">// package.json配置 https://juejin.cn/post/7081440800143310884</span>
+<span class="token punctuation">{
+   
+   <!-- --></span>
+  <span class="token string-property property">"name"</span><span class="token operator">:</span> <span class="token string">"yarn-test"</span><span class="token punctuation">,</span>
+  <span class="token string-property property">"version"</span><span class="token operator">:</span> <span class="token string">"1.0.0"</span><span class="token punctuation">,</span>
+  <span class="token string-property property">"private"</span><span class="token operator">:</span> <span class="token boolean">true</span><span class="token punctuation">,</span>
+  <span class="token string-property property">"workspaces"</span><span class="token operator">:</span> <span class="token punctuation">[</span>
+    <span class="token string">"packages/*"</span>
+  <span class="token punctuation">]</span><span class="token punctuation">,</span>
+<span class="token punctuation">}</span>
+</code></pre>
+<p>再次、在在当前文件夹中创建子项目，最后形成形成如下方所示的目录结构</p>
+<pre><code class="prism language-javascript">my<span class="token operator">-</span>monorepo<span class="token operator">/</span>
+├── packages<span class="token operator">/</span>
+│   ├── blog<span class="token operator">/</span>
+│   │   ├── src<span class="token operator">/</span>
+│   │   │   ├── components<span class="token operator">/</span>
+│   │   │   │   ├── BlogPost<span class="token punctuation">.</span>tsx
+│   │   │   │   └── <span class="token operator">...</span>
+│   │   │   ├── pages<span class="token operator">/</span>
+│   │   │   │   ├── Home<span class="token punctuation">.</span>tsx
+│   │   │   │   └── <span class="token operator">...</span>
+│   │   │   └── <span class="token operator">...</span>
+│   │   ├── <span class="token keyword">public</span><span class="token operator">/</span>
+│   │   │   ├── index<span class="token punctuation">.</span>html
+│   │   │   └── <span class="token operator">...</span>
+│   │   ├── <span class="token keyword">package</span><span class="token punctuation">.</span>json
+│   │   ├── tsconfig<span class="token punctuation">.</span>json
+│   │   └── vite<span class="token punctuation">.</span>config<span class="token punctuation">.</span>ts
+│   ├── components<span class="token operator">/</span>
+│   │   ├── src<span class="token operator">/</span>
+│   │   │   ├── Button<span class="token punctuation">.</span>tsx
+│   │   │   └── <span class="token operator">...</span>
+│   │   ├── <span class="token keyword">package</span><span class="token punctuation">.</span>json
+│   │   ├── tsconfig<span class="token punctuation">.</span>json
+│   │   └── <span class="token operator">...</span>
+│   └── <span class="token operator">...</span>
+├── <span class="token keyword">package</span></code></pre>
+</div>

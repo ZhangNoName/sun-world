@@ -1,0 +1,90 @@
+<div class="markdown_views prism-atom-one-dark" id="content_views">
+
+<p>1、使用自带标签进行渲染<br/>
+可以使用img、embed、picture、object等标签渲染，要注意地址的跨域，这种方法比较简单，但是没办法对拿到的svg进行操作，比如进行主题模式切换的同时切换svg颜色，由于svg中包含有fill-color等字段，设置style很难生效。当然，后端也可以返回两种不同主题的地址。</p>
+<pre><code class="prism language-javascript"><span class="token operator">&lt;</span>img src<span class="token operator">=</span><span class="token punctuation">{<!-- --></span>url<span class="token punctuation">}</span>  <span class="token operator">/</span><span class="token operator">&gt;</span>
+
+<span class="token operator">&lt;</span>embed src<span class="token operator">=</span><span class="token punctuation">{<!-- --></span>url<span class="token punctuation">}</span> <span class="token operator">/</span><span class="token operator">&gt;</span>
+
+<span class="token operator">&lt;</span>picture<span class="token operator">&gt;</span>
+	<span class="token operator">&lt;</span>source srcSet<span class="token operator">=</span><span class="token punctuation">{<!-- --></span>url<span class="token punctuation">}</span><span class="token operator">&gt;</span><span class="token operator">&lt;</span><span class="token operator">/</span>source<span class="token operator">&gt;</span>
+<span class="token operator">&lt;</span><span class="token operator">/</span>picture<span class="token operator">&gt;</span> 
+
+<span class="token operator">&lt;</span>object
+	data<span class="token operator">=</span><span class="token punctuation">{<!-- --></span>url<span class="token punctuation">}</span>
+    style<span class="token operator">=</span><span class="token punctuation">{<!-- --></span><span class="token punctuation">{<!-- --></span> <span class="token literal-property property">width</span><span class="token operator">:</span> <span class="token string">'25px'</span><span class="token punctuation">,</span> <span class="token literal-property property">height</span><span class="token operator">:</span> <span class="token string">'25px'</span> <span class="token punctuation">}</span><span class="token punctuation">}</span>
+    type<span class="token operator">=</span><span class="token string">"image/svg+xml"</span>
+    <span class="token operator">/</span><span class="token operator">&gt;</span>
+</code></pre>
+<p>2、获取svg地址内容，使用div的innerhtml进行渲染<br/>
+可以先通过请求（fetch或者xmlrequest）获取到文件内容，但由于拿到的内容是字符串，不能直接当做节点渲染，所以可以使用div自带的输属性innerhtml进行渲染。这样做是因为SVG是XML格式的，可以直接作为HTML的一部分被渲染。<br/>
+这样做的好处是可以对字符串进行一些修改，比如使用replace进行某些字段的匹配修改，但是对于不同的svg的格式要求可能相对严格，不适合封装为组件。<br/>
+但是要注意这样的安全性，<strong>直接将不明字符串渲染到页面可能会导致XSS（跨站点脚本）攻击，所以要确保是安全的。</strong></p>
+<pre><code class="prism language-javascript"><span class="token operator">&lt;</span>div
+	dangerouslySetInnerHTML<span class="token operator">=</span><span class="token punctuation">{<!-- --></span><span class="token punctuation">{<!-- --></span>
+		 <span class="token literal-property property">__html</span><span class="token operator">:</span> svgString<span class="token punctuation">,</span>
+	<span class="token punctuation">}</span><span class="token punctuation">}</span>
+	<span class="token operator">&gt;</span><span class="token operator">&lt;</span><span class="token operator">/</span>div<span class="token operator">&gt;</span> 
+</code></pre>
+<p>3、获取svg地址内容，转化为节点进行渲染<br/>
+获取到内容之后，将字符串转为DOM元素，根据DOM元素丰富的属性可以很大程度上更改svg的颜色，但是要注意React不能直接渲染Html片段，需要转为React元素才能渲染，转换之后path可能wei空，所以需要特殊处理path的d属性</p>
+<pre><code class="prism language-javascript"><span class="token keyword">export</span> <span class="token keyword">const</span> <span class="token literal-property property">EuSvgUrlIcon</span><span class="token operator">:</span> <span class="token constant">FC</span><span class="token operator">&lt;</span>EuUrlIconProps<span class="token operator">&gt;</span> <span class="token operator">=</span> <span class="token punctuation">(</span><span class="token parameter"><span class="token punctuation">{<!-- --></span> url <span class="token punctuation">}</span></span><span class="token punctuation">)</span> <span class="token operator">=&gt;</span> <span class="token punctuation">{<!-- --></span>
+  <span class="token keyword">const</span> <span class="token punctuation">[</span>svg<span class="token punctuation">,</span> setSvg<span class="token punctuation">]</span> <span class="token operator">=</span> useState<span class="token operator">&lt;</span>any<span class="token operator">&gt;</span><span class="token punctuation">(</span><span class="token punctuation">)</span><span class="token punctuation">;</span>
+  <span class="token keyword">const</span> elementFromNode <span class="token operator">=</span> <span class="token punctuation">(</span>node<span class="token operator">:</span> Node<span class="token punctuation">)</span><span class="token operator">:</span> <span class="token constant">JSX</span><span class="token punctuation">.</span>Element <span class="token operator">|</span> <span class="token parameter"><span class="token keyword">null</span></span> <span class="token operator">=&gt;</span> <span class="token punctuation">{<!-- --></span>
+    <span class="token keyword">if</span> <span class="token punctuation">(</span>node<span class="token punctuation">.</span>nodeType <span class="token operator">===</span> Node<span class="token punctuation">.</span><span class="token constant">ELEMENT_NODE</span><span class="token punctuation">)</span> <span class="token punctuation">{<!-- --></span>
+      <span class="token keyword">const</span> element <span class="token operator">=</span> node <span class="token keyword">as</span> Element<span class="token punctuation">;</span>
+      <span class="token keyword">const</span> children <span class="token operator">=</span> Array<span class="token punctuation">.</span><span class="token function">from</span><span class="token punctuation">(</span>element<span class="token punctuation">.</span>childNodes <span class="token operator">||</span> <span class="token punctuation">[</span><span class="token punctuation">]</span><span class="token punctuation">)</span><span class="token punctuation">.</span><span class="token function">map</span><span class="token punctuation">(</span>
+        elementFromNode<span class="token punctuation">,</span>
+      <span class="token punctuation">)</span><span class="token punctuation">;</span>
+      <span class="token keyword">const</span> <span class="token literal-property property">attributes</span><span class="token operator">:</span> any <span class="token operator">=</span> <span class="token punctuation">{<!-- --></span><span class="token punctuation">}</span><span class="token punctuation">;</span>
+      Array<span class="token punctuation">.</span><span class="token function">from</span><span class="token punctuation">(</span>element<span class="token punctuation">.</span>attributes<span class="token punctuation">)</span><span class="token punctuation">.</span><span class="token function">forEach</span><span class="token punctuation">(</span><span class="token punctuation">(</span><span class="token parameter">attr</span><span class="token punctuation">)</span> <span class="token operator">=&gt;</span> <span class="token punctuation">{<!-- --></span>
+        attributes<span class="token punctuation">[</span>attr<span class="token punctuation">.</span>name<span class="token punctuation">]</span> <span class="token operator">=</span> attr<span class="token punctuation">.</span>value<span class="token punctuation">;</span>
+      <span class="token punctuation">}</span><span class="token punctuation">)</span><span class="token punctuation">;</span>
+      <span class="token comment">// 特别处理&lt;path&gt;元素的情况，将d属性转换为children</span>
+      <span class="token keyword">if</span> <span class="token punctuation">(</span>element<span class="token punctuation">.</span>tagName<span class="token punctuation">.</span><span class="token function">toLowerCase</span><span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token operator">===</span> <span class="token string">'path'</span><span class="token punctuation">)</span> <span class="token punctuation">{<!-- --></span>
+        <span class="token keyword">const</span> d <span class="token operator">=</span> element<span class="token punctuation">.</span><span class="token function">getAttribute</span><span class="token punctuation">(</span><span class="token string">'d'</span><span class="token punctuation">)</span><span class="token punctuation">;</span>
+        <span class="token keyword">if</span> <span class="token punctuation">(</span>d<span class="token punctuation">)</span> <span class="token punctuation">{<!-- --></span>
+          children<span class="token punctuation">.</span><span class="token function">push</span><span class="token punctuation">(</span>React<span class="token punctuation">.</span><span class="token function">createElement</span><span class="token punctuation">(</span><span class="token string">'path'</span><span class="token punctuation">,</span> <span class="token punctuation">{<!-- --></span> d <span class="token punctuation">}</span><span class="token punctuation">)</span><span class="token punctuation">)</span><span class="token punctuation">;</span>
+        <span class="token punctuation">}</span>
+      <span class="token punctuation">}</span>
+      <span class="token keyword">return</span> React<span class="token punctuation">.</span><span class="token function">createElement</span><span class="token punctuation">(</span>
+        element<span class="token punctuation">.</span>tagName<span class="token punctuation">.</span><span class="token function">toLowerCase</span><span class="token punctuation">(</span><span class="token punctuation">)</span><span class="token punctuation">,</span>
+        attributes<span class="token punctuation">,</span>
+        <span class="token operator">...</span>children<span class="token punctuation">,</span>
+      <span class="token punctuation">)</span><span class="token punctuation">;</span>
+    <span class="token punctuation">}</span> <span class="token keyword">else</span> <span class="token keyword">if</span> <span class="token punctuation">(</span>node<span class="token punctuation">.</span>nodeType <span class="token operator">===</span> Node<span class="token punctuation">.</span><span class="token constant">TEXT_NODE</span><span class="token punctuation">)</span> <span class="token punctuation">{<!-- --></span>
+      <span class="token keyword">return</span> node<span class="token punctuation">.</span>nodeValue
+        <span class="token operator">?</span> React<span class="token punctuation">.</span><span class="token function">createElement</span><span class="token punctuation">(</span>React<span class="token punctuation">.</span>Fragment<span class="token punctuation">,</span> <span class="token punctuation">{<!-- --></span><span class="token punctuation">}</span><span class="token punctuation">,</span> node<span class="token punctuation">.</span>nodeValue<span class="token punctuation">)</span>
+        <span class="token operator">:</span> <span class="token keyword">null</span><span class="token punctuation">;</span>
+    <span class="token punctuation">}</span> <span class="token keyword">else</span> <span class="token punctuation">{<!-- --></span>
+      <span class="token keyword">return</span> <span class="token keyword">null</span><span class="token punctuation">;</span>
+    <span class="token punctuation">}</span>
+  <span class="token punctuation">}</span><span class="token punctuation">;</span>
+  <span class="token function">useEffect</span><span class="token punctuation">(</span><span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token operator">=&gt;</span> <span class="token punctuation">{<!-- --></span>
+  	<span class="token comment">//获取url内容的请求函数，</span>
+    <span class="token function">url2svg</span><span class="token punctuation">(</span>url<span class="token punctuation">)</span><span class="token punctuation">.</span><span class="token function">then</span><span class="token punctuation">(</span><span class="token punctuation">(</span><span class="token parameter">res</span><span class="token punctuation">)</span> <span class="token operator">=&gt;</span> <span class="token punctuation">{<!-- --></span>
+      <span class="token keyword">const</span> svgNode <span class="token operator">=</span> <span class="token keyword">new</span> <span class="token class-name">DOMParser</span><span class="token punctuation">(</span><span class="token punctuation">)</span><span class="token punctuation">.</span><span class="token function">parseFromString</span><span class="token punctuation">(</span>
+        res<span class="token punctuation">,</span>
+        <span class="token string">'image/svg+xml'</span><span class="token punctuation">,</span>
+      <span class="token punctuation">)</span><span class="token punctuation">.</span>documentElement<span class="token punctuation">;</span>
+      <span class="token keyword">const</span> jsxSvg <span class="token operator">=</span>
+        svgNode <span class="token operator">&amp;&amp;</span> svgNode<span class="token punctuation">.</span>nodeName <span class="token operator">===</span> <span class="token string">'svg'</span> <span class="token operator">?</span> <span class="token function">elementFromNode</span><span class="token punctuation">(</span>svgNode<span class="token punctuation">)</span> <span class="token operator">:</span> <span class="token keyword">null</span><span class="token punctuation">;</span>
+      console<span class="token punctuation">.</span><span class="token function">log</span><span class="token punctuation">(</span>res<span class="token punctuation">,</span> svgNode<span class="token punctuation">.</span>nodeName<span class="token punctuation">,</span> jsxSvg<span class="token punctuation">)</span><span class="token punctuation">;</span>
+      <span class="token function">setSvg</span><span class="token punctuation">(</span>jsxSvg<span class="token punctuation">)</span><span class="token punctuation">;</span>
+      <span class="token comment">//   setSvg(createElement(res || ''));</span>
+    <span class="token punctuation">}</span><span class="token punctuation">)</span><span class="token punctuation">;</span>
+    <span class="token comment">// new DOMParser().parseFromString(svg, 'image/svg+xml').documentElement</span>
+  <span class="token punctuation">}</span><span class="token punctuation">,</span> <span class="token punctuation">[</span>url<span class="token punctuation">]</span><span class="token punctuation">)</span><span class="token punctuation">;</span>
+  <span class="token keyword">return</span> <span class="token punctuation">(</span>
+    <span class="token operator">&lt;</span><span class="token operator">&gt;</span>
+      <span class="token punctuation">{<!-- --></span><span class="token comment">/* &lt;div
+        dangerouslySetInnerHTML={<!-- -->{
+          __html: svg,
+        }}
+      &gt;&lt;/div&gt; */</span><span class="token punctuation">}</span>
+      <span class="token punctuation">{<!-- --></span>svg<span class="token punctuation">}</span>
+    <span class="token operator">&lt;</span><span class="token operator">/</span><span class="token operator">&gt;</span>
+  <span class="token punctuation">)</span><span class="token punctuation">;</span>
+<span class="token punctuation">}</span><span class="token punctuation">;</span>
+</code></pre>
+</div>

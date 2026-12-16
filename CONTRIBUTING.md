@@ -19,6 +19,9 @@ Use the versions declared by the root `package.json`: Node.js 24.17.0 and pnpm
 10.15.1. Resolve pnpm through Corepack.
 
 ```bash
+bash ./install_nvm.sh
+. "${NVM_DIR:-$HOME/.nvm}/nvm.sh"
+nvm use
 corepack pnpm install --frozen-lockfile
 ```
 

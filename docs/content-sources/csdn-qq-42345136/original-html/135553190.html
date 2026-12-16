@@ -1,0 +1,34 @@
+<div class="markdown_views prism-atom-one-dark" id="content_views">
+
+<h3><a id="_0"></a>前言</h3>
+<p>入职之前项目使用create-react-app搭建，在后续开发过程中由于某些特定需求需要对打包进行配置，但由于本人对CRA的配置不太了解，项目并非本人搭建，所以在此过程中萌生了将CRA转为Vite的想法。</p>
+<h3><a id="_4"></a>对比</h3>
+<p>CRA的打包配置较为封闭、针对于某些插件的配置较为麻烦，重写某些配置项需要使用react-app-rewired库，文档比较难找。<br/> Vite打包速度更快，对于各个组件的配置较为直观，可以直接在vite.config.js中进行配置，文档比较齐全，并且有webpack基础，使用起来很方便，后续支持页比CRA好很多。</p>
+<h3><a id="_8"></a>开始</h3>
+<p>参考文章：<a href="https://segmentfault.com/a/1190000039995353" rel="nofollow">基本操作</a></p>
+<ol><li>首先将原本的CRA相关的包进行删除，比如react-scripts、react-app-rewired等。</li><li>将./public目录下index.html移到根目录下，同时添加script标签，src指向入口文件，如果html中有任何%PUBLIC_URL%/，将它改为/。</li><li>删除之前的配置文件，比如config-override.js。</li><li>安装vite，并且修改package.json的启动脚本</li></ol>
+<h3><a id="_15"></a>简化</h3>
+<p>由于本项目历史悠久（两三个月了），欠缺管理（js、ts争奇斗艳），导致如果自己从头配置比较麻烦，第一次的时候就是在某个快下班的时间为了不影响提交代码被迫中途放弃。需要考虑对各种文件的兼容性。<br/> 针对于复杂项目，可以使用vite新建一个ts项目，这样可以直接对比新项目中的配置进行复制，比如package.json需要的各种依赖，以及vite.config.js中的配置项。将基础的配置拿来运行没问题，之后就是将之前的一些特定配置迁移到vite.config.js中来完善功能即可。</p>
+<h3><a id="_19"></a>注意</h3>
+<p>1、 环境变量的配置发生了变化，除了根据VIte官网进行配置，如果是ts还需要在src文件下新建env.d.ts文件，否则在使用的时候会ts检查没变量且使用没有提示，配置如下：</p>
+<pre><code class="prism language-javascript"><span class="token comment">/// &lt;reference types="vite/client" /&gt;</span>
+<span class="token comment">// 添加提示</span>
+<span class="token keyword">interface</span> <span class="token class-name">ImportMetaEnv</span> <span class="token punctuation">{<!-- --></span>
+  readonly <span class="token constant">VITE_BASE_URL</span><span class="token operator">:</span> string<span class="token punctuation">;</span>
+  readonly <span class="token constant">VITE_CREATE_MODAL_BASE_URL</span><span class="token operator">:</span> string<span class="token punctuation">;</span>
+  readonly <span class="token constant">VITE_SOCKET_BASE_URL</span><span class="token operator">:</span> string<span class="token punctuation">;</span>
+  readonly <span class="token constant">VITE_CREATE_MODAL_SOCKET_BASE_URL</span><span class="token operator">:</span> string<span class="token punctuation">;</span>
+<span class="token punctuation">}</span>
+
+<span class="token keyword">interface</span> <span class="token class-name">ImportMeta</span> <span class="token punctuation">{<!-- --></span>
+  readonly env<span class="token operator">:</span> ImportMetaEnv<span class="token punctuation">;</span>
+<span class="token punctuation">}</span>
+<span class="token comment">//使用</span>
+<span class="token keyword">const</span> baseURL <span class="token operator">=</span> <span class="token keyword">import</span><span class="token punctuation">.</span>meta<span class="token punctuation">.</span>env<span class="token punctuation">.</span><span class="token constant">VITE_BASE_URL</span><span class="token punctuation">;</span>
+</code></pre>
+<p>2、 如果你的项目使用了gitlab的CI/CD，要注意vite打包目录为dist，和之前的build目录不一样，可以修改vite打包目录，也可以修改CI/CD文件的路径，CI/CD脚本路径修改在项目的跟文件夹下有一个**.gitlab-ci.yml**，编辑此文件中的script中的路径即可<br/> <img alt="gitlab-ci.yml" src="https://i-blog.csdnimg.cn/blog_migrate/1afd248a6a878cf729c932a9f54486d4.png"/><br/> 3、在.gitignore文件中添加忽略dist文件的提交<br/> 4、vite打包在默认情况下单个chunks大小超过500kb的情况下会提示，该提示会导致CI/CD不成功，所以修改配置之后最好先本地build一下</p>
+<pre><code class="prism language-javascript"><span class="token literal-property property">build</span><span class="token operator">:</span> <span class="token punctuation">{<!-- --></span>
+    <span class="token literal-property property">chunkSizeWarningLimit</span><span class="token operator">:</span> <span class="token number">2500</span><span class="token punctuation">,</span>
+  <span class="token punctuation">}</span><span class="token punctuation">,</span>
+</code></pre>
+</div>

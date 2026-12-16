@@ -1,0 +1,46 @@
+<div class="markdown_views prism-atom-one-dark" id="content_views">
+
+<p>本次需求如下：</p>
+<pre><code class="prism language-javascript"><span class="token operator">&lt;</span>el<span class="token operator">-</span>form
+	ref<span class="token operator">=</span><span class="token string">"form"</span><span class="token operator">&gt;</span>
+	<span class="token operator">&lt;</span>el<span class="token operator">-</span>form<span class="token operator">-</span>item<span class="token operator">&gt;</span>
+		<span class="token operator">&lt;</span>input 
+			ref<span class="token operator">=</span><span class="token string">"selectFile"</span>
+			type<span class="token operator">=</span><span class="token string">"file"</span>
+			@change<span class="token operator">=</span><span class="token string">"selectFile"</span>
+			<span class="token operator">/</span><span class="token operator">&gt;</span>
+	<span class="token operator">&lt;</span><span class="token operator">/</span>el<span class="token operator">-</span>form<span class="token operator">-</span>item<span class="token operator">&gt;</span>
+	<span class="token operator">&lt;</span>el<span class="token operator">-</span>form<span class="token operator">-</span>item<span class="token operator">&gt;</span>
+		<span class="token operator">&lt;</span>el<span class="token operator">-</span>button
+			@click<span class="token operator">=</span><span class="token string">"saveData"</span>
+			<span class="token operator">&gt;</span>
+			提交
+		<span class="token operator">&lt;</span><span class="token operator">/</span>el<span class="token operator">-</span>button<span class="token operator">&gt;</span>
+	<span class="token operator">&lt;</span><span class="token operator">/</span>el<span class="token operator">-</span>form<span class="token operator">-</span>item<span class="token operator">&gt;</span>
+<span class="token operator">&lt;</span><span class="token operator">/</span>el<span class="token operator">-</span>form<span class="token operator">&gt;</span>
+<span class="token operator">&lt;</span>script<span class="token operator">&gt;</span>
+	methods <span class="token operator">:</span> <span class="token punctuation">{<!-- --></span>
+		<span class="token function">saveData</span> <span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token punctuation">{<!-- --></span>
+			<span class="token keyword">var</span> that <span class="token operator">=</span> <span class="token keyword">this</span><span class="token comment">//这里是为了像服务端发送请求时能够获取到页面元素，因为onload没有this</span>
+			<span class="token comment">//发送http请求</span>
+			<span class="token keyword">var</span> xhr <span class="token operator">=</span> <span class="token keyword">new</span> <span class="token class-name">XMLHttpRequest</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+			xhr<span class="token punctuation">.</span><span class="token function-variable function">onload</span> <span class="token operator">=</span> <span class="token keyword">function</span> <span class="token punctuation">(</span><span class="token parameter">e</span><span class="token punctuation">)</span> <span class="token punctuation">{<!-- --></span>
+				<span class="token comment">//省略发送请求代码</span>
+				<span class="token comment">//重置方式一</span>
+				<span class="token comment">//选定元素，设置值为空</span>
+				<span class="token comment">//不一定非得refs，也可以用id、类，但要注意返回的是数组还是单个</span>
+				that<span class="token punctuation">.</span>$refs<span class="token punctuation">.</span>selectFile<span class="token punctuation">.</span>value <span class="token operator">=</span> <span class="token string">''</span><span class="token comment">//浏览器的安全机制不允许直接用js修改file的value为空字符串以外的值，强制修改会报错</span>
+				<span class="token comment">//重置方式er</span>
+				<span class="token comment">//重置outerHtml</span>
+				that<span class="token punctuation">.</span>$refs<span class="token punctuation">.</span>selectFile<span class="token punctuation">.</span>outerHtml <span class="token operator">=</span> that<span class="token punctuation">.</span>$refs<span class="token punctuation">.</span>selectFile<span class="token punctuation">.</span>outerHtml
+				<span class="token comment">//重置方式三</span>
+				<span class="token comment">//el-form自带的resetFileds</span>
+				<span class="token comment">//这里需要在在el-form-item设置props，否则不生效</span>
+				<span class="token comment">//that.$refs.form.resetFileds()</span>
+			<span class="token punctuation">}</span>
+		<span class="token punctuation">}</span>
+	<span class="token punctuation">}</span>
+<span class="token operator">&lt;</span><span class="token operator">/</span>script<span class="token operator">&gt;</span>
+</code></pre>
+<p>总结：清空或重置原理即为选中该元素之后清空该元素值或者设为空，使用组件也需要对原理进行相应了解，现成组件用多了脑子就懒得动了</p>
+</div>

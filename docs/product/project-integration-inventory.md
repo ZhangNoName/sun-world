@@ -12,7 +12,7 @@
 | --- | --- | --- | --- |
 | `stars` / 群星 | `stars/index.html`、`src/observatory/main.ts`、`src/observatory/data/projects.ts`；完整观测站是 DOM/Canvas/Three.js 静态应用，已有博客与帧集项目星 | 统一公开首页与项目目录；保留独立构建 | 当前域名回源、旧路径、ICP、3D 失败的普通导航、部署归属验收 |
 | `sun-world` / 博客与平台 | 本仓库 apps/web、apps/api、contracts；React/FastAPI、博客/账号/AIGC/后台 | 公开博客入口；管理页按业务权限；未来目录与工具契约管理 | 实时部署记录冲突；DSH 模块仍是设计/原型 |
-| `metaphysics` / 命运 · 观象 | Codex 显示名「命运」对应 `chinese-metaphysics-skill`；根 README、`web/README.md`、`web/lib/server/http.ts`；Python 核心 + Next.js/SQLite 本地工作台 | 先公开产品介绍与本地使用状态；无可点击的托管 launch URL | 本机单用户守卫；多用户档案/照片/模型凭据隔离与托管身份未落实 |
+| `metaphysics` / 命运 · 观象 | `chinese-metaphysics-skill` 的 Python 引擎和 Next.js/SQLite 本机工作台 | 11 月 25 日本地接入：工具箱说明页 `/tools/metaphysics`、八项本机 CLI 能力、AI 对话内的八字／易经／黄历计算。工作台为 `local_only`，`launch_url=null`。[对接说明](../architecture/metaphysics-integration.md) | 服务端计算需要安装观象引擎；托管档案、照片与模型凭据的用户隔离仍待实现 |
 | `frame-studio` / 帧集 | `ai-video/studio/README.md`；Cloudflare Web/Admin/API Workers、D1、私有 R2、Workflows；Stars 已有链接 | 独立创作产品入口；公开页面可展示经批准的样例 | API 仅 Service Binding；统一身份和外部能力需专用边界，不能公开整个内部 API |
 | `swbot` / swBot | `swBot/README.md`、`openapi.yaml`；Telegram/Cloudflare/D1 + React 管理；已有 scoped 外部 API、限流和幂等 | 渠道入口按批准信息登记；后台为受限入口 | Telegram 身份绑定、会话归属与工具 scope 映射；不聚合私人聊天 |
 | `lingdian` / 零点 | `LingDian/README.md`；NestJS、uniapp、Web/admin、Prisma/MySQL 点餐系统 | 独立产品登记，正式站点未核实前不写 launch URL | 商户/门店/订单身份与访问域；不是命运，不与其合并 |

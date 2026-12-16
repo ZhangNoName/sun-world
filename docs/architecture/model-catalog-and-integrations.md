@@ -11,8 +11,9 @@ boundary:
 
 `@sun-world/cli` is the public client for both domains. AI commands call the
 Sun World API. Integration commands execute an explicitly selected official
-CLI on the caller's machine. The API process only exposes a secret-free
-capability catalog and never spawns third-party CLIs.
+CLI on the caller's machine. The integrations API exposes a read-only catalog
+of capabilities. The AI chat API can also run the server-installed 观象 engine
+for explicit `/观象` commands. [观象接入说明](metaphysics-integration.md)
 
 ## Model Catalog
 
@@ -76,7 +77,7 @@ adapter and capability uniqueness, so adding a reviewed platform requires one
 adapter module plus one registry entry; core command routing does not gain a
 platform-specific conditional branch.
 
-The first adapters cover:
+The built-in adapters cover:
 
 - Feishu/Lark: authentication status, calendar agenda, text message send, and
   Markdown document creation through the official
@@ -84,6 +85,8 @@ The first adapters cover:
 - Zhihu: community/global search, hot list, Zhihu Direct Answer, and quota
   inspection through the official
   [Zhihu CLI](https://developer.zhihu.com/docs?key=zhihu_cli).
+- 观象 exposes eight read-only calculation modules through the local
+  `metaphysics` executable.
 
 ## Local CLI Safety Boundary
 

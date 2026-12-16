@@ -1,0 +1,124 @@
+<div class="htmledit_views atom-one-dark" id="content_views">
+<p>虚拟列表，简单的，多行，格式没有严格正确，注意嵌套div中内层div内容为空， 且设为index为-1，table采用粘性定位，但稳定性不够，待改进</p>
+<pre>
+<code class="language-javascript">&lt;template&gt;
+    &lt;div id="contain" ref="contain"  @scroll="scrollListener"&gt;
+        &lt;div id="table1" ref="table1"&gt;&lt;/div&gt;
+            &lt;el-table
+            ref="showTable"
+            class="showTable"
+            :data="tableData"
+            height="850px"
+            border
+            style="width: 750px"&gt;
+                &lt;el-table-column
+                prop="index"
+                label="序号"
+                width="180"&gt;
+                &lt;/el-table-column&gt;
+                &lt;el-table-column
+                prop="date"
+                label="日期"
+                width="180"&gt;
+                &lt;/el-table-column&gt;
+                &lt;el-table-column
+                prop="name"
+                label="姓名"
+                width="180"&gt;
+                &lt;/el-table-column&gt;
+                &lt;el-table-column
+                prop="address"
+                label="地址"&gt;
+                &lt;/el-table-column&gt;
+            &lt;/el-table&gt;
+        
+    &lt;/div&gt;
+    
+&lt;/template&gt;
+
+&lt;script&gt;
+export default {
+    data(){
+        return {
+            rowNum:20,
+            tableData:[{
+                index:1,
+                date:"周一",
+                name:"zxy",
+                address:"cdut"
+            }],
+            list:[],
+            rowHeight:40,
+            strat:0,
+            end:20,
+        }
+    },
+    created(){
+        for(var i=0;i&lt;1000;i++){
+            this.list.push({
+                index:i,
+                date:"周一",
+                name:"zxy",
+                address:"cdut"})
+        }
+        //计算滚动容器高度
+         console.log(this.list);   
+
+    },
+    mounted(){
+            this.$refs.contain.style.height = this.rowHeight * this.rowNum + 'px';
+            
+            this.$refs.table1.style.height = this.rowHeight * this.list.length + 'px';
+            this.$refs.contain.addEventListener("scroll",this.scrollListener);
+    },
+    methods:{
+         showList(){
+ 
+                this.tableData=this.list.slice(this.start, this.end);
+            },
+            scrollListener(){    
+                console.log("gundong");                                                                               
+                //获取滚动高度
+                let scrollTop = this.$refs.contain.scrollTop;
+                //开始的数组索引
+                this.start = Math.floor(scrollTop / this.rowHeight);
+                //结束索引
+                this.end = this.start + this.rowNum;
+                //绝对定位对相对定位的偏移量
+                //this.$refs.showTable.style.top = this.start * this.rowHeight + 'px';
+                this.showList();
+            }
+
+    }
+    
+}
+
+&lt;/script&gt;
+
+&lt;style&gt;
+#contain{
+    overflow: auto;
+    position: relative;
+    height:900px;
+    width:800px;
+    border: 1px solid #c1c1c1;
+}
+#table1{
+position: absolute;
+    left: 0;
+    top: 0;
+    right: 0;
+    z-index: -1; 
+}
+.el-table__row{
+    height:40px;
+}
+.showTable{
+        left: 0;
+    right: 0;
+    top: 0;
+    position: sticky;
+}
+&lt;/style&gt;</code></pre>
+<p> </p>
+</div>

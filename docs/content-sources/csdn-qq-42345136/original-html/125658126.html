@@ -1,0 +1,53 @@
+<div class="markdown_views prism-atom-one-dark" id="content_views">
+
+<h2><a id="1qiankun_2"></a>1、qiankun微前端</h2>
+<p>微前端技术栈为vue3+ts+antd3<br/> qiankun微前端官网： <a href="https://www.csdn.net/" rel="nofollow">官网</a><br/> ant-design-vue官网： <a href="https://www.antdv.com/components/dropdown-cn#API" rel="nofollow">官网</a></p>
+<h2><a id="2_7"></a>2、问题描述</h2>
+<p>在子应用与主应用对接过程中，页面可以正常展示，但是ant组件显示异常，弹框、下拉框等需要挂载的组件挂载位置异常，导致页面的功能、布局、样式异常。经过查阅资料以及查看ant官网，暂时发现两种解决方案。</p>
+<h4><a id="1antapi_9"></a>1、使用ant提供的组件api设置组件挂载的节点</h4>
+<p>此方案可行</p>
+<h4><a id="2documentbodyappendChild_12"></a>2、重写document.body.appendChild</h4>
+<p>详见：https://juejin.cn/post/7102698184496906247<br/> 此方案实现比较麻烦，但更接近原理，相较于element-ui，ant-design-vue组件库在挂载进行组件判断时比较麻烦，本人技术不行，暂未完整实现</p>
+<h2><a id="3_15"></a>3、组件</h2>
+<h4><a id="1apopover_16"></a>1、气泡卡片a-popover</h4>
+<p>增加属性：</p>
+<pre><code class="prism language-javascript"><span class="token operator">:</span>getPopupContainer<span class="token operator">=</span><span class="token string">"t =&gt; t.parentElement"</span>
+</code></pre>
+<h4><a id="2aselect_22"></a>2、单选框a-select</h4>
+<pre><code class="prism language-javascript"><span class="token operator">:</span>getPopupContainer<span class="token operator">=</span><span class="token string">"t =&gt; t.parentElement"</span>
+</code></pre>
+<h4><a id="3amodal_26"></a>3、弹框a-modal</h4>
+<h5><a id="amodalelvm_27"></a>a-modal在页面中直接应用（$el指向当前页面的vm实例）</h5>
+<pre><code class="prism language-javascript"><span class="token operator">:</span>get<span class="token operator">-</span>container<span class="token operator">=</span><span class="token string">"() =&gt; $el"</span>
+<span class="token comment">//$el为当前组件的vm.$el</span>
+</code></pre>
+<h5><a id="amodalamodalelamodaldiv_32"></a>a-modal被封装为组件，并且在模板中仅有a-modal的时候无法直接使用$el，解决方法为在a-modal外再包裹一层div</h5>
+<pre><code class="prism language-javascript"><span class="token operator">&lt;</span>template<span class="token operator">&gt;</span>
+<span class="token operator">&lt;</span>div<span class="token operator">&gt;</span>
+  <span class="token operator">&lt;</span>a<span class="token operator">-</span>modal
+  	<span class="token operator">:</span>get<span class="token operator">-</span>container<span class="token operator">=</span><span class="token string">"() =&gt; $el"</span>
+  <span class="token operator">&gt;</span>
+  <span class="token operator">&lt;</span><span class="token operator">/</span>a<span class="token operator">-</span>modal<span class="token operator">&gt;</span>
+<span class="token operator">&lt;</span><span class="token operator">/</span>div<span class="token operator">&gt;</span>
+<span class="token operator">&lt;</span>template<span class="token operator">&gt;</span>
+</code></pre>
+<h4><a id="4adropdown_43"></a>4、下拉菜单a-dropdown</h4>
+<pre><code class="prism language-javascript"><span class="token operator">:</span>getPopupContainer<span class="token operator">=</span><span class="token string">"t =&gt; t.parentElement"</span>
+</code></pre>
+<h4><a id="5atooltip_47"></a>5、文字提示a-tooltip</h4>
+<pre><code class="prism language-javascript"><span class="token operator">:</span>getPopupContainer<span class="token operator">=</span><span class="token string">"t =&gt; t.parentElement"</span>
+</code></pre>
+<h4><a id="6apopconfirm_51"></a>6、气泡确认a-popconfirm</h4>
+<pre><code class="prism language-javascript"><span class="token operator">:</span>getPopupContainer<span class="token operator">=</span><span class="token string">"() =&gt; $el"</span>
+<span class="token comment">//如果使用:getPopupContainer="t =&gt; t.parentElement"会出现样式问题，比如气泡会被遮挡</span>
+</code></pre>
+<h4><a id="7message_56"></a>7、全局提示message</h4>
+<pre><code class="prism language-javascript"><span class="token comment">//message组件的使用与其他组件不同，详见：https://www.antdv.com/components/message-cn</span>
+<span class="token comment">//需要在使用前（main.js或者app.vue或者引入安装ant-design-vue组件库的文件中）全局配置和全局销毁方法</span>
+<span class="token keyword">import</span> messagefrom <span class="token string">'ant-design-vue'</span><span class="token punctuation">;</span>
+  message<span class="token punctuation">.</span><span class="token function">config</span><span class="token punctuation">(</span><span class="token punctuation">{<!-- --></span>
+  <span class="token comment">//app需要修改项目的index.html中的div的id，也就是vue实例挂载（.mount()）的id</span>
+    <span class="token literal-property property">getContainer</span><span class="token operator">:</span> <span class="token punctuation">(</span><span class="token punctuation">)</span><span class="token operator">:</span><span class="token parameter">any</span> <span class="token operator">=&gt;</span> <span class="token punctuation">{<!-- --></span><span class="token keyword">return</span> document<span class="token punctuation">.</span><span class="token function">getElementById</span><span class="token punctuation">(</span><span class="token string">'app'</span><span class="token punctuation">)</span><span class="token punctuation">}</span>
+  <span class="token punctuation">}</span><span class="token punctuation">)</span>
+</code></pre>
+</div>

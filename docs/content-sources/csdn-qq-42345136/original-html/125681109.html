@@ -1,0 +1,54 @@
+<div class="markdown_views prism-atom-one-dark" id="content_views">
+
+<h3><a id="_0"></a>概述</h3>
+<p>将封装好的组件发布到npm私服上进行各个项目之间组件的统一管理。**其本质为发布组件，所以官方文档相关信息可以到插件一栏进行学习查看。**要注意的是发布的组件需要是哪个版本，比如vue2与vue3之间注册组件的api发生变化导致vue2版本的组件在vue3项目中不能使用，提示信息为未挂载，如下：<br/> <img alt="发布组件版本与项目版本不一致" src="https://i-blog.csdnimg.cn/blog_migrate/536542c7fffb43e57388951f7ae151b6.png"/></p>
+<h3><a id="npm_3"></a>npm私服搭建以及基本操作</h3>
+<p>具体内容本人参考：https://juejin.cn/post/6844903805805412366的文章了解的基础知识以及基本操作，这里不再重复描述（也没别人写得好）。</p>
+<h5><a id="_5"></a>注意事项</h5>
+<p>若执行<strong>删除操作</strong>出现下图所示错误：<br/> <img alt="删除失败" src="https://i-blog.csdnimg.cn/blog_migrate/839e0d64f5112dcb3ec8913a039db5fb.png"/><br/> 这不是操作原因，管理员说是<strong>版本较低</strong>导致的（不知道是不是借口哦）。</p>
+<h3><a id="vue2_10"></a>vue2发包流程：</h3>
+<h4><a id="1_11"></a>1、文件整体结构</h4>
+<pre><code class="prism language-javascript"><span class="token operator">--</span><span class="token operator">-</span>src
+	<span class="token operator">--</span><span class="token operator">-</span>views
+		<span class="token operator">--</span><span class="token operator">-</span>zxy<span class="token operator">-</span><span class="token function">button</span><span class="token punctuation">(</span>组件文件夹<span class="token punctuation">)</span>
+			<span class="token operator">--</span><span class="token operator">-</span>index<span class="token punctuation">.</span>vue
+		<span class="token operator">--</span><span class="token operator">-</span>index<span class="token punctuation">.</span>js
+	<span class="token operator">--</span><span class="token operator">-</span>App<span class="token punctuation">.</span>vue
+	<span class="token operator">--</span><span class="token operator">-</span>main<span class="token punctuation">.</span>js
+<span class="token operator">--</span><span class="token operator">-</span><span class="token punctuation">.</span><span class="token function">npmrc</span><span class="token punctuation">(</span>配置npm信息<span class="token punctuation">,</span>可选<span class="token punctuation">)</span>
+<span class="token operator">--</span><span class="token operator">-</span><span class="token keyword">package</span><span class="token punctuation">.</span>json
+</code></pre>
+<h4><a id="2_26"></a>2、完成组件代码，一个组件一个文件</h4>
+<p>本次实验以zxy-button单文件组件为例，/src/views/zxy-button/index.vue中代码：</p>
+<pre><code class="prism language-javascript"><span class="token operator">&lt;</span>template<span class="token operator">&gt;</span>
+    <span class="token operator">&lt;</span>button <span class="token keyword">class</span><span class="token operator">=</span><span class="token string">"zxy-button"</span> @click<span class="token operator">=</span><span class="token string">"showMessage"</span><span class="token operator">&gt;</span>
+        <span class="token operator">&lt;</span>slot<span class="token operator">&gt;</span><span class="token operator">&lt;</span><span class="token operator">/</span>slot<span class="token operator">&gt;</span>
+    <span class="token operator">&lt;</span><span class="token operator">/</span>button<span class="token operator">&gt;</span>
+<span class="token operator">&lt;</span><span class="token operator">/</span>template<span class="token operator">&gt;</span>
+
+<span class="token operator">&lt;</span>script<span class="token operator">&gt;</span>
+<span class="token keyword">export</span> <span class="token keyword">default</span> <span class="token punctuation">{
+   
+   <!-- --></span>
+    <span class="token literal-property property">name</span><span class="token operator">:</span> <span class="token string">'zxy-button'</span><span class="token punctuation">,</span>
+    <span class="token function">data</span><span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token punctuation">{
+   
+   <!-- --></span>
+        <span class="token keyword">let</span> a <span class="token operator">=</span> <span class="token number">0</span>
+        <span class="token keyword">return</span> <span class="token punctuation">{
+   
+   <!-- --></span>
+            a
+        <span class="token punctuation">}</span>
+    <span class="token punctuation">}</span><span class="token punctuation">,</span>
+    <span class="token literal-property property">methods</span><span class="token operator">:</span> <span class="token punctuation">{
+   
+   <!-- --></span>
+        <span class="token function">showMessage</span><span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token punctuation">{
+   
+   <!-- --></span>
+            <span class="token function">alert</span><span class="token punctuation">(</span><span class="token keyword">this</span><span class="token punctuation">.</span>a<span class="token operator">++</span><span class="token punctuation">)</span>
+        <span class="token punctuation">}</span>
+    <span class="token punctuation">}</span><span class="token punctuation">,</span>
+&lt;</code></pre>
+</div>

@@ -153,19 +153,12 @@ bash scripts/check-all.sh   # 完整检查 / Full verification
 项目部署于腾讯云轻量云服务器。
 The project is deployed on a Tencent Cloud Lighthouse server.
 
-- 前端通过 Docker 容器 `my-frontend` 在端口 `8081` 运行
-- 后端通过 systemd `blog-api.service` 在端口 `8000` 运行
-- Nginx 处理 HTTPS 和域名代理
-- 每日 03:30 CST 自动从 `main` 分支部署
-
-详见 `deploy/` 目录。
-For details, see the `deploy/` directory.
+- Nginx 将 `blog.sunworld.site` 转发至 Docker 容器 `my-frontend` 的宿主端口 `8081`。主域名与 www 提供 Stars。
+- 正式发布由 GitHub Actions 工作流负责。2026-11-19 核验时旧的每日部署定时器已停用。详见[前端发布与回滚](deploy/frontend/README.md)、[后端部署](deploy/backend/README.md)和[当前运行状态](docs/current-state.md)。
 
 ## ICP 备案 / ICP Filing
 
-```
-豫ICP备2024081960号
-```
+博客首页显示[豫ICP备2024081960号](https://beian.miit.gov.cn/)。在仓库根目录运行 `corepack pnpm check:web`，会检查桌面与移动端的 React 入口，以及构建后两份静态首页中的备案链接。
 
 ## License
 

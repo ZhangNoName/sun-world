@@ -67,6 +67,7 @@ streaming runs, and an explicit MCP control plane. MySQL stores:
 - `ai_skills`
 - `ai_conversations`
 - `ai_messages` (JSON block payloads and message order)
+- `ai_message_attachments` (ordered originals, file metadata and a digest of the selected destination)
 - `ai_message_feedback`
 - `ai_mcp_connections`
 - `ai_mcp_tools`
@@ -83,6 +84,13 @@ with row locks. A Redis lease keyed by the server-resolved conversation ID
 allows only one provider run per conversation across workers; a client cannot
 split the lock with mismatched parent/conversation IDs. Storage failures end
 the stream with `run.failed` and never claim a message was completed.
+
+Signed-in ordinary chat accepts [text and static image attachments](../../apps/api/README.md#普通聊天附件).
+History projects their metadata only. Downloads require the owning account.
+Only the most recent batch in the prompt window can be reused and only with
+the same resolved provider, model, endpoint and profile. A different model
+still receives the text transcript, which can quote the source material.
+Catalog and personal providers opt into image input separately.
 
 ## Providers And Credentials
 

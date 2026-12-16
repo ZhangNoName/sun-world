@@ -1,0 +1,24 @@
+<div class="markdown_views prism-atom-one-dark" id="content_views">
+
+<h3><a id="_0"></a>概述</h3>
+<p>本篇文章主要是针对vue3的组件（插件）发包进行描述，上一篇<a href="https://editor.csdn.net/md/?articleId=125681109" rel="nofollow">文章</a>描述了vue2的私服发布，步骤基本相同，<strong>唯二不同的是组件的书写以及发包入口文件的配置</strong>。</p>
+<h4><a id="_3"></a>不同的原因</h4>
+<p>由于vue2升级vue3，其本身的部分api发生改变，造成通过vue2安装组建的方式不再适用于vue3，在vue3项目中使用vue2发布的组件不会报错，但会在控制台中提示未加载。</p>
+<h4><a id="_6"></a>修改方式</h4>
+<p>修改views下的index.js</p>
+<pre><code class="prism language-javascript"><span class="token comment">//引入组件</span>
+<span class="token keyword">import</span> ZxyButton <span class="token keyword">from</span> <span class="token string">"./zxy-button/index.vue"</span> 
+
+<span class="token comment">//将来如果有其他组件，都可以写在这个数组里</span>
+<span class="token keyword">const</span> coms<span class="token operator">=</span><span class="token punctuation">[</span>ZxyButton<span class="token punctuation">]</span>  
+
+<span class="token keyword">export</span> <span class="token keyword">default</span> <span class="token punctuation">{<!-- --></span>
+    <span class="token function-variable function">install</span><span class="token operator">:</span> <span class="token punctuation">(</span><span class="token parameter">app<span class="token punctuation">,</span>options</span><span class="token punctuation">)</span><span class="token operator">=&gt;</span><span class="token punctuation">{<!-- --></span>
+        coms<span class="token punctuation">.</span><span class="token function">forEach</span><span class="token punctuation">(</span><span class="token punctuation">(</span><span class="token parameter">com</span><span class="token punctuation">)</span><span class="token operator">=&gt;</span><span class="token punctuation">{<!-- --></span>
+            app<span class="token punctuation">.</span><span class="token function">component</span><span class="token punctuation">(</span>com<span class="token punctuation">.</span>name<span class="token punctuation">,</span>com<span class="token punctuation">)</span>
+        <span class="token punctuation">}</span><span class="token punctuation">)</span>
+    <span class="token punctuation">}</span>
+<span class="token punctuation">}</span>
+</code></pre>
+<p>其余文件信息及步骤都相同</p>
+</div>
