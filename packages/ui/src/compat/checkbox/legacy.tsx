@@ -29,7 +29,9 @@ export function SunCheckbox({
         checked={checked}
         defaultChecked={defaultChecked}
         disabled={disabled}
-        onCheckedChange={(nextChecked) => onCheckedChange?.(nextChecked)}
+        onCheckedChange={(nextChecked) =>
+          onCheckedChange?.(nextChecked === true)
+        }
       />
       <SunLabel htmlFor={id}>{label}</SunLabel>
     </span>

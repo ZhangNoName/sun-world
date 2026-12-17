@@ -26,7 +26,6 @@
 }
 
 .manage-search-card,
-.manage-table-card,
 .manage-schema-form {
   min-width: 0;
   border: 1px solid var(--border-default);
@@ -76,8 +75,8 @@
   display: flex;
   gap: 0;
   padding: 0;
+  min-width: 0;
   overflow: hidden;
-  box-shadow: 0 1px 2px rgb(15 23 42 / 4%);
 }
 
 .manage-table-toolbar {

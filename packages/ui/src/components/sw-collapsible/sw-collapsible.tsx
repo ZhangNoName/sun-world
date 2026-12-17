@@ -18,8 +18,10 @@ export function SwCollapsible({
 }) {
   return (
     <Collapsible className={className}>
-      <CollapsibleTrigger render={<SwButton variant="ghost" size="sm" />}>
-        {trigger}
+      <CollapsibleTrigger asChild>
+        <SwButton variant="ghost" size="sm">
+          {trigger}
+        </SwButton>
       </CollapsibleTrigger>
       <CollapsibleContent>{children}</CollapsibleContent>
     </Collapsible>

@@ -36,11 +36,7 @@ export function SunDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogTrigger
-        render={triggerIsElement ? (trigger as React.ReactElement) : undefined}
-      >
-        {triggerIsElement ? undefined : trigger}
-      </DialogTrigger>
+      <DialogTrigger asChild={triggerIsElement}>{trigger}</DialogTrigger>
       <SwDialogContent
         className={cn('sun-dialog__content', contentClassName)}
         overlayClassName={cn('sun-dialog__overlay', overlayClassName)}
@@ -51,13 +47,7 @@ export function SunDialog({
           <DialogDescription>{description}</DialogDescription>
         ) : null}
         {children}
-        <DialogClose
-          render={
-            <button type="button" aria-label="Close dialog">
-              ×
-            </button>
-          }
-        />
+        <DialogClose aria-label="Close dialog">×</DialogClose>
       </SwDialogContent>
     </Dialog>
   )

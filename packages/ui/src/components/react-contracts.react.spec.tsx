@@ -123,10 +123,103 @@ describe('@sun-world/ui React contracts', () => {
       (await screen.findByRole('listbox')).closest(
         '[data-slot="select-content"]'
       )
-    ).toHaveAttribute('data-align-trigger', 'false')
+    ).toHaveAttribute('data-state', 'open')
     await userEvent.click(await screen.findByRole('option', { name: 'OpenAI' }))
 
     expect(onValueChange).toHaveBeenCalledWith('openai')
+  })
+
+  it.each([false, true])(
+    'only truncates label text when requested (multiple=%s)',
+    async (multiple) => {
+      const user = userEvent.setup()
+      const props = {
+        label: 'Category',
+        multiple,
+        options: [
+          { value: 'one', label: 'One' },
+          { value: 'two', label: 'Two' },
+        ],
+      }
+      const { rerender } = render(<SwSelect {...props} />)
+      const trigger = screen.getByRole('combobox', { name: 'Category' })
+      await user.click(trigger)
+      expect(
+        screen.getByRole('option', { name: 'One' }).querySelector('.truncate')
+      ).toBeNull()
+      await user.keyboard('{Escape}')
+      rerender(<SwSelect {...props} showOverflowTooltip />)
+      await user.click(trigger)
+      const option = screen.getByRole('option', { name: 'One' })
+      const label = option.querySelector('.truncate')!
+      Object.defineProperties(label, {
+        clientWidth: { value: 50 },
+        scrollWidth: { value: 80 },
+      })
+      await user.hover(option)
+      expect(await screen.findByRole('tooltip')).toHaveTextContent('One')
+      await user.hover(screen.getByRole('option', { name: 'Two' }))
+      expect(screen.queryByRole('tooltip')).toBeNull()
+    }
+  )
+
+  it('submits the original empty value after clearing a category', async () => {
+    const user = userEvent.setup()
+    const onChange = vi.fn()
+    const { container } = render(
+      <form>
+        <SwSelect
+          label="Category"
+          name="category"
+          defaultValue="new"
+          options={[
+            { value: '', label: 'No category' },
+            { value: 'new', label: 'New' },
+          ]}
+          onValueChange={onChange}
+        />
+      </form>
+    )
+    const trigger = screen.getByRole('combobox', { name: 'Category' })
+    await user.click(trigger)
+    await user.click(await screen.findByRole('option', { name: 'No category' }))
+    expect(onChange).toHaveBeenLastCalledWith('')
+    expect(trigger).toHaveTextContent('No category')
+    expect(
+      new FormData(container.querySelector('form')!).getAll('category')
+    ).toEqual([''])
+  })
+
+  it('keeps a multiple selection open and submits each selected tag', async () => {
+    const user = userEvent.setup()
+    const { container } = render(
+      <form>
+        <SwSelect
+          label="Tags"
+          multiple
+          name="tag"
+          defaultValue={['one']}
+          options={[
+            { value: 'one', label: 'One' },
+            { value: 'two', label: 'Two' },
+          ]}
+        />
+      </form>
+    )
+    const trigger = screen.getByRole('combobox', { name: 'Tags' })
+    const form = container.querySelector('form')!
+    await user.click(trigger)
+    await user.click(await screen.findByRole('option', { name: 'Two' }))
+    expect(screen.getByRole('listbox')).toHaveAttribute(
+      'aria-multiselectable',
+      'true'
+    )
+    expect(new FormData(form).getAll('tag')).toEqual(['one', 'two'])
+    await user.click(screen.getByRole('option', { name: 'One' }))
+    expect(new FormData(form).getAll('tag')).toEqual(['two'])
+    await user.keyboard('{Escape}')
+    expect(trigger).toHaveTextContent('Two')
+    expect(trigger).toHaveFocus()
   })
 
   it('keeps hidden SwSelect labels available to assistive technology', () => {
@@ -186,11 +279,14 @@ describe('@sun-world/ui React contracts', () => {
     expect(onValueChange).toHaveBeenCalledWith(['one', 'two'])
   })
 
-  it('keeps the modal SwSelect surface marker while using Base UI portals', async () => {
+  it('keeps the modal SwSelect surface marker while using Radix portals', async () => {
     const onValueChange = vi.fn()
     render(
       <Dialog defaultOpen>
-        <DialogContent initialFocus={false} showCloseButton={false}>
+        <DialogContent
+          onOpenAutoFocus={(event) => event.preventDefault()}
+          showCloseButton={false}
+        >
           <DialogTitle>Provider settings</DialogTitle>
           <SwSelect
             label="Provider"

@@ -14,7 +14,7 @@ import {
   SidebarMenu,
   SidebarMenuAction,
   SidebarMenuBadge,
-  SidebarMenuButton as BaseSidebarMenuButton,
+  SidebarMenuButton,
   SidebarMenuItem,
   SidebarMenuSkeleton,
   SidebarMenuSub,
@@ -39,30 +39,6 @@ function Sidebar({ mobileOpen, ...props }: SidebarProps) {
   }, [mobileOpen, setOpenMobile])
 
   return <BaseSidebar {...props} />
-}
-
-type SidebarMenuButtonProps = React.ComponentProps<
-  typeof BaseSidebarMenuButton
-> & {
-  asChild?: boolean
-}
-
-function SidebarMenuButton({
-  asChild = false,
-  children,
-  render,
-  ...props
-}: SidebarMenuButtonProps) {
-  return (
-    <BaseSidebarMenuButton
-      {...props}
-      render={
-        asChild ? (React.Children.only(children) as React.ReactElement) : render
-      }
-    >
-      {asChild ? undefined : children}
-    </BaseSidebarMenuButton>
-  )
 }
 
 export {

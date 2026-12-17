@@ -39,25 +39,6 @@ const labels = {
   delete: '删除',
 }
 
-const HistoryTrigger = memo(function HistoryTrigger({
-  id,
-  title,
-  disabled,
-}: Pick<AiUiConversation, 'id' | 'title'> & { disabled: boolean }) {
-  return (
-    <DropdownMenuTrigger
-      asChild
-      payload={id}
-      disabled={disabled}
-      aria-label={`管理聊天 ${title}`}
-    >
-      <SwButton type="button" variant="ghost" size="icon-lg">
-        <SunIcon name="more-horizontal" />
-      </SwButton>
-    </DropdownMenuTrigger>
-  )
-})
-
 export const AiHistoryList = memo(function AiHistoryList({
   conversations,
   activeId,
@@ -206,11 +187,36 @@ export const AiHistoryList = memo(function AiHistoryList({
             <span>{conversation.title}</span>
           </SwButton>
           {canManage(conversation.id) && (
-            <HistoryTrigger
-              id={conversation.id}
-              title={conversation.title}
-              disabled={disabled}
-            />
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild disabled={disabled}>
+                <SwButton
+                  type="button"
+                  variant="ghost"
+                  size="icon-lg"
+                  aria-label={`管理聊天 ${conversation.title}`}
+                  onPointerDown={(event) => {
+                    returnFocus.current = event.currentTarget
+                  }}
+                  onKeyDown={(event) => {
+                    returnFocus.current = event.currentTarget
+                  }}
+                >
+                  <SunIcon name="more-horizontal" />
+                </SwButton>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" aria-label="聊天操作">
+                {actions.map((action) => (
+                  <DropdownMenuItem
+                    key={action}
+                    disabled={disabled}
+                    variant={action === 'delete' ? 'destructive' : 'default'}
+                    onSelect={() => handleAction({ conversation, action })}
+                  >
+                    {labels[action]}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
           )}
           {pending?.conversation.id === conversation.id &&
             !editing &&
@@ -284,37 +290,7 @@ export const AiHistoryList = memo(function AiHistoryList({
           )}
         </div>
       )}
-      <DropdownMenu
-        onOpenChange={(open: boolean, { trigger }: { trigger?: Element }) => {
-          if (open && trigger instanceof HTMLButtonElement)
-            returnFocus.current = trigger
-        }}
-      >
-        {({ payload }: { payload: unknown }) => {
-          const conversation = conversations.find(({ id }) => id === payload)
-          return (
-            <>
-              {list}
-              <DropdownMenuContent align="end" aria-label="聊天操作">
-                {actions.map((action) => (
-                  <DropdownMenuItem
-                    key={action}
-                    disabled={
-                      disabled || !conversation || !canManage(conversation.id)
-                    }
-                    variant={action === 'delete' ? 'destructive' : 'default'}
-                    onClick={() => {
-                      if (conversation) handleAction({ conversation, action })
-                    }}
-                  >
-                    {labels[action]}
-                  </DropdownMenuItem>
-                ))}
-              </DropdownMenuContent>
-            </>
-          )
-        }}
-      </DropdownMenu>
+      {list}
       {editing && (
         <Dialog
           open

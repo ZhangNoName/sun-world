@@ -43,7 +43,7 @@ import {
 import { SwSelect } from '@sun-world/ui/sw-select'
 import { SelectField } from '../patterns/form-controls'
 
-describe('Base UI migration contracts', () => {
+describe('New York primitive contracts', () => {
   it('keeps the legacy Select adapter free of a separate visual language', () => {
     render(
       <SwSelect
@@ -69,18 +69,17 @@ describe('Base UI migration contracts', () => {
     expect(trigger.className).toContain('w-full')
     await userEvent.click(trigger)
 
-    expect(
-      document.querySelector('[data-slot="select-content"]')?.className
-    ).toContain('w-(--anchor-width)')
+    const popup = document.querySelector('[data-slot="select-content"]')
+    expect(popup?.classList).toContain('w-(--radix-select-trigger-width)')
+    expect(popup?.querySelector('[data-radix-select-viewport]')).toHaveClass(
+      'p-1'
+    )
   })
 
-  it('uses the Base Nova Select visual slots', async () => {
+  it('uses the New York Select visual slots', async () => {
     render(
-      <Select
-        defaultValue="newest"
-        items={[{ value: 'newest', label: 'Newest first' }]}
-      >
-        <SelectTrigger aria-label="Base Nova sort">
+      <Select defaultValue="newest">
+        <SelectTrigger aria-label="New York sort">
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
@@ -89,31 +88,35 @@ describe('Base UI migration contracts', () => {
       </Select>
     )
 
-    const trigger = screen.getByRole('combobox', { name: 'Base Nova sort' })
-    expect(trigger.className).toContain('rounded-lg')
+    const trigger = screen.getByRole('combobox', { name: 'New York sort' })
+    expect(trigger).toHaveClass('rounded-md', 'shadow-xs')
     await userEvent.click(trigger)
-    expect(
-      (await screen.findByRole('listbox')).parentElement?.className
-    ).toContain('w-(--anchor-width)')
-    expect(screen.getByRole('option').className).toContain('rounded-md')
+    expect(await screen.findByRole('listbox')).toHaveClass(
+      'rounded-md',
+      'shadow-md'
+    )
+    expect(screen.getByRole('option')).toHaveClass('rounded-sm')
   })
 
-  it('renders Button and Badge child links through the Base UI render prop', () => {
+  it('renders Button and Badge child links with asChild', () => {
     const buttonRef = createRef<HTMLAnchorElement>()
     const badgeRef = createRef<HTMLAnchorElement>()
     render(
       <>
-        <Button
-          nativeButton={false}
-          render={<a ref={buttonRef} href="/publish" />}
-        >
-          Publish
+        <Button asChild>
+          <a ref={buttonRef} href="/publish">
+            Publish
+          </a>
         </Button>
-        <Badge render={<a ref={badgeRef} href="/preview" />}>Preview</Badge>
+        <Badge asChild>
+          <a ref={badgeRef} href="/preview">
+            Preview
+          </a>
+        </Badge>
       </>
     )
 
-    const buttonLink = screen.getByRole('button', { name: 'Publish' })
+    const buttonLink = screen.getByRole('link', { name: 'Publish' })
     const badgeLink = screen.getByRole('link', { name: 'Preview' })
     expect(buttonLink).toHaveAttribute('data-slot', 'button')
     expect(badgeLink).toHaveAttribute('data-slot', 'badge')
@@ -121,17 +124,10 @@ describe('Base UI migration contracts', () => {
     expect(badgeRef.current).toBe(badgeLink)
   })
 
-  it('preserves the controlled Select value and event details', async () => {
+  it('preserves the controlled Select value', async () => {
     const onValueChange = vi.fn()
     render(
-      <Select
-        value="newest"
-        items={[
-          { value: 'archived', label: 'Archived' },
-          { value: 'oldest', label: 'Oldest' },
-        ]}
-        onValueChange={onValueChange}
-      >
+      <Select value="newest" onValueChange={onValueChange}>
         <SelectTrigger aria-label="Sort">
           <SelectValue />
         </SelectTrigger>
@@ -144,13 +140,10 @@ describe('Base UI migration contracts', () => {
     await userEvent.click(screen.getByRole('combobox', { name: 'Sort' }))
     await userEvent.click(await screen.findByRole('option', { name: 'Oldest' }))
 
-    expect(onValueChange).toHaveBeenCalledWith(
-      'oldest',
-      expect.objectContaining({ reason: 'item-press' })
-    )
+    expect(onValueChange).toHaveBeenCalledWith('oldest')
   })
 
-  it('reports Checkbox state with Base UI event details', async () => {
+  it('reports Checkbox state', async () => {
     const onCheckedChange = vi.fn()
     render(
       <Checkbox
@@ -163,11 +156,8 @@ describe('Base UI migration contracts', () => {
     const checkbox = screen.getByRole('checkbox', { name: 'Publish article' })
     await userEvent.click(checkbox)
 
-    expect(onCheckedChange).toHaveBeenCalledWith(
-      true,
-      expect.objectContaining({ reason: 'none' })
-    )
-    expect(checkbox).toHaveAttribute('data-checked', '')
+    expect(onCheckedChange).toHaveBeenCalledWith(true)
+    expect(checkbox).toHaveAttribute('data-state', 'checked')
   })
 
   it('focuses the input associated with Label', async () => {
@@ -185,7 +175,7 @@ describe('Base UI migration contracts', () => {
   })
 
   it('exposes Separator orientation to assistive technology', () => {
-    render(<Separator orientation="vertical" />)
+    render(<Separator orientation="vertical" decorative={false} />)
 
     const separator = screen.getByRole('separator')
     expect(separator).toHaveAttribute('aria-orientation', 'vertical')
@@ -195,14 +185,7 @@ describe('Base UI migration contracts', () => {
   it('supports controlled Select keyboard access', async () => {
     const onValueChange = vi.fn()
     render(
-      <Select
-        value="newest"
-        items={[
-          { value: 'archived', label: 'Archived' },
-          { value: 'oldest', label: 'Oldest' },
-        ]}
-        onValueChange={onValueChange}
-      >
+      <Select value="newest" onValueChange={onValueChange}>
         <SelectTrigger aria-label="Sort by keyboard">
           <SelectValue />
         </SelectTrigger>
@@ -255,16 +238,11 @@ describe('Base UI migration contracts', () => {
     )
 
     const dialog = screen.getByRole('dialog', { name: 'Delete article' })
-    expect(dialog.closest('[data-base-ui-portal]')?.parentElement).toBe(
-      document.body
-    )
+    expect(dialog.parentElement).toBe(document.body)
 
     await userEvent.keyboard('{Escape}')
 
-    expect(onOpenChange).toHaveBeenCalledWith(
-      false,
-      expect.objectContaining({ reason: 'escape-key' })
-    )
+    expect(onOpenChange).toHaveBeenCalledWith(false)
   })
 
   it('keeps closed Dialog content unmounted by default', () => {
@@ -279,13 +257,15 @@ describe('Base UI migration contracts', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
-  it('dismisses Dialog through its Base UI render-prop trigger', async () => {
+  it('dismisses Dialog through its composed trigger', async () => {
     render(
       <Dialog>
         <DialogContent>
           <DialogTitle>Edit article</DialogTitle>
         </DialogContent>
-        <DialogTrigger render={<Button>Open editor</Button>} />
+        <DialogTrigger asChild>
+          <Button>Open editor</Button>
+        </DialogTrigger>
       </Dialog>
     )
 
@@ -301,7 +281,9 @@ describe('Base UI migration contracts', () => {
     const onClick = vi.fn()
     render(
       <DropdownMenu>
-        <DropdownMenuTrigger render={<Button>Actions</Button>} />
+        <DropdownMenuTrigger asChild>
+          <Button>Actions</Button>
+        </DropdownMenuTrigger>
         <DropdownMenuContent>
           <DropdownMenuItem onClick={onClick}>Archive</DropdownMenuItem>
         </DropdownMenuContent>
@@ -318,7 +300,7 @@ describe('Base UI migration contracts', () => {
     expect(trigger).toHaveAttribute('aria-expanded', 'false')
   })
 
-  it('preserves controlled Tabs value changes and event details', async () => {
+  it('preserves controlled Tabs value changes', async () => {
     const onValueChange = vi.fn()
     render(
       <Tabs value="one" onValueChange={onValueChange}>
@@ -333,24 +315,24 @@ describe('Base UI migration contracts', () => {
 
     await userEvent.click(screen.getByRole('tab', { name: 'Two' }))
 
-    expect(onValueChange).toHaveBeenCalledWith(
-      'two',
-      expect.objectContaining({ reason: 'none' })
-    )
+    expect(onValueChange).toHaveBeenCalledWith('two')
   })
 
-  it('exposes Tooltip content through the Base UI popup slot', async () => {
+  it('exposes Tooltip content through the Radix popup slot', async () => {
     render(
       <TooltipProvider>
         <Tooltip>
-          <TooltipTrigger render={<Button>Help</Button>} />
+          <TooltipTrigger asChild>
+            <Button>Help</Button>
+          </TooltipTrigger>
           <TooltipContent>Keyboard shortcuts</TooltipContent>
         </Tooltip>
       </TooltipProvider>
     )
 
     await userEvent.hover(screen.getByRole('button', { name: 'Help' }))
-    const tooltipContent = await screen.findByText('Keyboard shortcuts')
+    const tooltipContent = await screen.findByRole('tooltip')
+    expect(tooltipContent).toHaveTextContent('Keyboard shortcuts')
     expect(
       tooltipContent.closest('[data-slot="tooltip-content"]')
     ).toBeInTheDocument()

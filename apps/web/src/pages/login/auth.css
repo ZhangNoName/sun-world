@@ -161,10 +161,6 @@
   width: min(100%, 32rem);
   min-width: 0;
   max-width: 100%;
-  border-color: var(--border);
-  background: var(--card);
-  box-shadow: 0 1.5rem 4rem
-    color-mix(in srgb, var(--foreground) 10%, transparent);
 }
 
 .auth-card-header {

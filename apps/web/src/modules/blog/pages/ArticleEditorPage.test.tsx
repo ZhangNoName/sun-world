@@ -226,7 +226,7 @@ it('hides a stale public link and creates an independent private draft from arch
     base_revision: 0,
     publication_state: 'archived',
   })
-  openEditor('/write?draft=original')
+  const router = openEditor('/write?draft=original')
   await screen.findByText('原文章已归档')
   expect(screen.queryByText('已公开')).not.toBeInTheDocument()
   expect(screen.queryByText('查看公开版')).not.toBeInTheDocument()
@@ -243,4 +243,6 @@ it('hides a stale public link and creates an independent private draft from arch
       }
     )
   )
+  const id = vi.mocked(saveDraft).mock.calls[0][0]
+  await waitFor(() => expect(router.state.location.search).toBe('?draft=' + id))
 })

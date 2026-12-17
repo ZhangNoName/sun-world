@@ -1,4 +1,4 @@
-import type { ReactElement, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 
 import {
   DropdownMenu,
@@ -28,10 +28,8 @@ export function SunDropdownMenu({
   const triggerIsElement = typeof trigger !== 'string'
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger
-        render={triggerIsElement ? (trigger as ReactElement) : undefined}
-      >
-        {triggerIsElement ? undefined : trigger}
+      <DropdownMenuTrigger asChild={triggerIsElement}>
+        {trigger}
       </DropdownMenuTrigger>
       <DropdownMenuContent className="sun-dropdown-menu" sideOffset={4}>
         {items.map((item) => (

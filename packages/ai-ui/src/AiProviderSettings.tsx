@@ -98,9 +98,11 @@ export function AiProviderSettings({
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger render={<Button variant="ghost" aria-label="模型设置" />}>
-        <SunIcon name="settings" />
-        <span>模型与服务商</span>
+      <DialogTrigger asChild>
+        <Button variant="ghost" aria-label="模型设置">
+          <SunIcon name="settings" />
+          <span>模型与服务商</span>
+        </Button>
       </DialogTrigger>
       <DialogContent className="sw-ai-settings" showCloseButton={false}>
         <DialogHeader>
@@ -172,7 +174,7 @@ export function AiProviderSettings({
             <CheckboxField
               label="此模型支持图片输入"
               checked={supportsImages}
-              onCheckedChange={setSupportsImages}
+              onCheckedChange={(checked) => setSupportsImages(checked === true)}
               disabled={isSaving}
             />
             <SwInput

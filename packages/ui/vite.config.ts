@@ -39,6 +39,7 @@ export default defineConfig({
     dts({
       outDir: 'dist/types',
       insertTypesEntry: true,
+      aliasesExclude: [/^@sun-world\/base-ui/],
       include: ['src/**/*.ts', 'src/**/*.tsx'],
       exclude: ['src/**/*.spec.*', 'src/test/**'],
     }),

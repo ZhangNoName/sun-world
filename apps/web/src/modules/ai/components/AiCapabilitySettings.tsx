@@ -1,8 +1,8 @@
+import { SwDialogContent } from '@sun-world/ui/sw-dialog'
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Button } from '@sun-world/base-ui/button'
 import {
   Dialog,
-  DialogContent,
   DialogDescription,
   DialogHeader,
   DialogTitle,
@@ -186,7 +186,7 @@ export function AiCapabilitySettings({
       </Button>
 
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent
+        <SwDialogContent
           className="sw-ai-capability-dialog"
           finalFocus={triggerRef}
           showCloseButton={false}
@@ -419,7 +419,7 @@ export function AiCapabilitySettings({
               完成
             </Button>
           </div>
-        </DialogContent>
+        </SwDialogContent>
       </Dialog>
     </>
   )

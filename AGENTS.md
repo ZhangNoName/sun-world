@@ -15,7 +15,7 @@ This repository is the source of truth for the Sun World site.
 ## Read First
 
 - Read this file, CLAUDE.md, .ai/README.md, README.md, docs/current-state.md, docs/engineering-conventions.md, and docs/agent-handoff.md before making changes.
-- For React page or component work, read and use the [Sun World UI skill](.agents/skills/sun-world-ui/SKILL.md) before editing. Search the shared library first and build missing shared controls in `@sun-world/ui` on shadcn Base UI. Run `node scripts/check-web-ui-library.mjs` after UI changes.
+- For React page or component work, read and use the [Sun World UI skill](.agents/skills/sun-world-ui/SKILL.md) before editing. Search the shared library first and build missing shared controls in `@sun-world/ui` on shadcn New York (Radix UI). Run `node scripts/check-web-ui-library.mjs` after UI changes.
 - Project-local instructions override the server-level /home/lighthouse/AGENTS.md contract.
 - Keep operational decisions, deploy notes, and gotchas in docs/current-state.md or focused docs under docs/.
 - For each substantive Sun World iteration, use [sun-world-blog](.agents/skills/sun-world-blog/SKILL.md) to prepare an update with a category and tags. Assess whether images add information before including them, and record the publication status in the relevant handoff.

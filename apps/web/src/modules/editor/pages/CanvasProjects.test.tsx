@@ -48,7 +48,7 @@ const openLink = (name: string) =>
   screen.getByRole('link', { name: '打开 ' + name })
 
 async function manage(project: string, action: string) {
-  fireEvent.click(button('管理 ' + project))
+  await userEvent.click(button('管理 ' + project))
   fireEvent.click(await screen.findByRole('menuitem', { name: action }))
   return screen.findByRole('dialog')
 }
@@ -150,7 +150,7 @@ it('searches beyond the first page, resets the limit and protects the default ca
   fireEvent.click(button('加载更多画布'))
   expect(links()).toHaveLength(14)
   expect(screen.queryByRole('button', { name: '加载更多画布' })).toBeNull()
-  fireEvent.click(button('管理 默认画布'))
+  await userEvent.click(button('管理 默认画布'))
   expect(await screen.findByRole('menuitem', { name: '重命名' })).toBeVisible()
   expect(screen.getByRole('menuitem', { name: '另存为副本' })).toBeVisible()
   expect(screen.queryByRole('menuitem', { name: /删除/ })).toBeNull()

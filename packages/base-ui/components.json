@@ -1,6 +1,6 @@
 {
   "$schema": "https://ui.shadcn.com/schema.json",
-  "style": "base-nova",
+  "style": "new-york",
   "rsc": false,
   "tsx": true,
   "tailwind": {
@@ -11,7 +11,7 @@
   },
   "iconLibrary": "lucide",
   "registries": {
-    "@base-ui": "https://ui.shadcn.com/r/styles/base-nova/{name}.json"
+    "@new-york": "https://ui.shadcn.com/r/styles/new-york-v4/{name}.json"
   },
   "aliases": {
     "components": "@sun-world/base-ui/components",

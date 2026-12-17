@@ -24,10 +24,10 @@ describe('native shadcn primitives', () => {
     )
     expect(ref.current).toBe(screen.getByRole('button', { name: 'Save' }))
     expect(buttonVariants({ variant: 'ghost', size: 'sm' })).toContain(
-      'hover:bg-muted'
+      'hover:bg-accent'
     )
     expect(buttonVariants({ variant: 'ghost', size: 'sm' })).toContain(
-      'select-none'
+      'rounded-md'
     )
     expect(Button).not.toBe(SunButton)
   })

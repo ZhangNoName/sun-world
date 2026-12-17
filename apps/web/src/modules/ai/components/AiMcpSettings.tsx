@@ -1,3 +1,4 @@
+import { SwDialogContent } from '@sun-world/ui/sw-dialog'
 import {
   useCallback,
   useEffect,
@@ -9,7 +10,6 @@ import {
 import { Checkbox } from '@sun-world/base-ui/checkbox'
 import {
   Dialog,
-  DialogContent,
   DialogDescription,
   DialogHeader,
   DialogTitle,
@@ -333,7 +333,7 @@ export function AiMcpSettings({
       </Button>
 
       <Dialog open={open} onOpenChange={changeOpen}>
-        <DialogContent
+        <SwDialogContent
           className="sw-ai-capability-dialog sw-ai-mcp-dialog"
           finalFocus={triggerRef}
         >
@@ -490,7 +490,7 @@ export function AiMcpSettings({
               完成
             </Button>
           </div>
-        </DialogContent>
+        </SwDialogContent>
       </Dialog>
     </>
   )
@@ -807,8 +807,8 @@ function ConnectionEditor({
             onCheckedChange={(checked) =>
               onChange({
                 ...editor,
-                clearBearerToken: checked,
-                bearerToken: checked ? '' : editor.bearerToken,
+                clearBearerToken: checked === true,
+                bearerToken: checked === true ? '' : editor.bearerToken,
               })
             }
           />
@@ -821,7 +821,7 @@ function ConnectionEditor({
           checked={editor.enabled}
           disabled={isSaving}
           onCheckedChange={(checked) =>
-            onChange({ ...editor, enabled: checked })
+            onChange({ ...editor, enabled: checked === true })
           }
         />
         <Label htmlFor={enabledId}>启用此连接</Label>
@@ -901,7 +901,7 @@ function ToolCallEditor({
             checked={state.confirmed}
             disabled={isCalling}
             onCheckedChange={(checked) =>
-              onChange({ ...state, confirmed: checked })
+              onChange({ ...state, confirmed: checked === true })
             }
           />
           <Label htmlFor={confirmId}>

@@ -117,10 +117,10 @@
     "./dist/*": "./dist/*"
   },
   "dependencies": {
-    "@base-ui/react": "^1.6.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "lucide-react": "^1.25.0",
+    "radix-ui": "^1.9.0",
     "tailwind-merge": "^3.6.0"
   },
   "peerDependencies": {
@@ -144,7 +144,8 @@
     "vitest": "^2.1.9"
   },
   "files": [
-    "dist"
+    "dist",
+    "LICENSE.shadcn.md"
   ],
   "publishConfig": {
     "access": "public"

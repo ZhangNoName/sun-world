@@ -8,7 +8,7 @@ const webSource = join(root, 'apps/web/src')
 const forbiddenTag =
   /<(button|input|textarea|select|option|label|dialog|table|thead|tbody|tfoot|tr|th|td)(?:\s|>)/g
 const forbiddenImport =
-  /(?:from\s+|import\s*\(\s*)['"](@sun-world\/base-ui\/select|@base-ui\/react(?:\/[^'"]*)?|lucide-react|sonner|@radix-ui\/[^'"]+|element-plus|antd|@mui\/[^'"]+|@chakra-ui\/[^'"]+|react-bootstrap)['"]/g
+  /(?:from\s+|import\s*\(\s*)['"](@sun-world\/base-ui\/select|@base-ui\/react(?:\/[^'"]*)?|lucide-react|sonner|radix-ui|@radix-ui\/[^'"]+|element-plus|antd|@mui\/[^'"]+|@chakra-ui\/[^'"]+|react-bootstrap)['"]/g
 const legacySelectExports = new Map([
   ['@sun-world/ui/sw-select', 'SwNativeSelect'],
   ['@sun-world/ui/form-controls', 'NativeSelectField'],

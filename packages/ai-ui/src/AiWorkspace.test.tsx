@@ -224,10 +224,9 @@ describe('AiWorkspace', () => {
 
     await user.click(screen.getByRole('button', { name: '插件' }))
     await user.click(screen.getByRole('button', { name: '模型设置' }))
+    const settings = screen.getByRole('dialog', { name: '模型与服务商' })
     await user.click(screen.getByRole('combobox', { name: '服务商' }))
-    expect(
-      screen.getByRole('dialog', { name: '模型与服务商' })
-    ).not.toContainElement(await screen.findByRole('listbox'))
+    expect(settings).not.toContainElement(await screen.findByRole('listbox'))
     await user.click(await screen.findByRole('option', { name: /^OpenAI$/ }))
 
     expect(screen.getByLabelText('配置名称')).toHaveValue('OpenAI')
@@ -427,8 +426,11 @@ describe('AiWorkspace', () => {
     expect(onRetry).toHaveBeenCalledTimes(1)
     await user.click(screen.getByRole('button', { name: '插件' }))
     await user.click(screen.getByRole('button', { name: '模型设置' }))
-    expect(screen.getByText('我的 DeepSeek')).toBeInTheDocument()
-    expect(screen.getAllByText('deepseek-chat')).toHaveLength(2)
+    const settings = within(
+      screen.getByRole('dialog', { name: '模型与服务商' })
+    )
+    expect(settings.getByText('我的 DeepSeek')).toBeVisible()
+    expect(settings.getByText('deepseek-chat')).toBeVisible()
   })
 
   it('closes the mobile conversation drawer from its scrim', async () => {
@@ -588,7 +590,7 @@ describe('AiWorkspace', () => {
     // Base UI leaves closed menus in the portal during the exit animation.
     const exiting = document.createElement('div')
     exiting.setAttribute('role', 'menu')
-    exiting.setAttribute('data-closed', '')
+    exiting.setAttribute('data-state', 'closed')
     document.body.append(exiting)
     try {
       await user.keyboard('{Escape}')

@@ -269,7 +269,7 @@ export function AiWorkspace({
       if (
         event.defaultPrevented ||
         sidebar.ownerDocument.querySelector(
-          ':is([role="dialog"], [role="menu"]):not([data-closed])'
+          ':is([role="dialog"], [role="menu"]):not([data-state="closed"])'
         ) ||
         sidebar.querySelector('[aria-haspopup="menu"][aria-expanded="true"]')
       )
@@ -651,13 +651,11 @@ export function AiWorkspace({
               <span>已安排</span>
             </a>
             <Dialog open={pluginsOpen} onOpenChange={setPluginsOpen}>
-              <DialogTrigger
-                render={
-                  <SwButton variant="ghost" className="sw-ai-sidebar-row" />
-                }
-              >
-                <SunIcon name="settings" />
-                <span>插件</span>
+              <DialogTrigger asChild>
+                <SwButton variant="ghost" className="sw-ai-sidebar-row">
+                  <SunIcon name="settings" />
+                  <span>插件</span>
+                </SwButton>
               </DialogTrigger>
               <SwDialogContent
                 className="sw-ai-plugin-dialog"
@@ -666,16 +664,14 @@ export function AiWorkspace({
               >
                 <div className="sw-ai-plugin-dialog-header">
                   <DialogTitle>插件设置</DialogTitle>
-                  <DialogClose
-                    render={
-                      <SwButton
-                        variant="ghost"
-                        size="icon-sm"
-                        aria-label="关闭插件设置"
-                      />
-                    }
-                  >
-                    <SunIcon name="x" size="sm" />
+                  <DialogClose asChild>
+                    <SwButton
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label="关闭插件设置"
+                    >
+                      <SunIcon name="x" size="sm" />
+                    </SwButton>
                   </DialogClose>
                 </div>
                 <div className="sw-ai-plugin-options">

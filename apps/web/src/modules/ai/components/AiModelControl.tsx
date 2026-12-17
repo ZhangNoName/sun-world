@@ -60,7 +60,6 @@ export function AiModelControl({
   return (
     <div className="sw-ai-model-control-wrap">
       <DropdownMenu
-        orientation={modelView ? 'vertical' : 'horizontal'}
         modal={false}
         open={open}
         onOpenChange={(nextOpen) => {
@@ -93,7 +92,7 @@ export function AiModelControl({
             <>
               {reasoning ? (
                 <DropdownMenuItem
-                  closeOnClick={false}
+                  onSelect={(event) => event.preventDefault()}
                   className="sw-ai-model-menu__link"
                   onClick={() => setShowModels(false)}
                 >
@@ -125,7 +124,7 @@ export function AiModelControl({
           ) : reasoning ? (
             <>
               <DropdownMenuItem
-                closeOnClick={false}
+                onSelect={(event) => event.preventDefault()}
                 className="sw-ai-model-menu__link"
                 aria-label={`选择模型，当前 ${currentLabel}`}
                 onClick={() => setShowModels(true)}

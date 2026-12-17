@@ -1,3 +1,4 @@
+import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
@@ -66,7 +67,7 @@ describe('ManageLayout', () => {
     ).not.toBeInTheDocument()
   })
 
-  it('supports collapse, hide/restore, mobile drawer, and upward account menu controls', () => {
+  it('supports collapse, hide/restore, mobile drawer, and upward account menu controls', async () => {
     renderLayout()
     fireEvent.click(screen.getByRole('button', { name: '收起侧栏' }))
     expect(screen.getByRole('button', { name: '展开侧栏' })).toBeInTheDocument()
@@ -78,7 +79,7 @@ describe('ManageLayout', () => {
     expect(
       screen.getByRole('complementary', { name: '管理导航' })
     ).toBeInTheDocument()
-    fireEvent.click(
+    await userEvent.click(
       screen.getByRole('button', { name: 'Ada Admin 的账户菜单' })
     )
     expect(screen.getByText('个人资料')).toBeInTheDocument()
@@ -99,8 +100,8 @@ describe('ManageLayout', () => {
     expect(
       screen.getByRole('button', { name: '语言：中文' })
     ).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '语言：中文' }))
-    fireEvent.click(screen.getByRole('menuitem', { name: 'English' }))
+    await userEvent.click(screen.getByRole('button', { name: '语言：中文' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'English' }))
 
     await waitFor(() => {
       expect(

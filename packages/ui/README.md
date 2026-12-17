@@ -2,9 +2,17 @@
 
 Sun World protocol components and product-level compositions.
 
-Generic shadcn/Base UI primitives live in `@sun-world/base-ui`. This package
+Official shadcn New York components live in `@sun-world/base-ui`. This package
 depends on that package and adds the project-owned layer: `SwInput`, `SwSelect`,
 toasts, loading surfaces, theme integration, and composed patterns.
+
+## New York
+
+The shared primitives come from the [official New York v4 registry](../base-ui/README.md).
+Radix UI handles interaction. `styles/globals.css` imports shadcn utilities
+and animations and maps the semantic colors and radius scale. The host
+provides the site palette and dark mode. Component classes control rounding,
+shadows and padding, including the inset on Select's viewport.
 
 ## Structure
 
@@ -39,6 +47,11 @@ compact trigger. The options open below the trigger when space permits. The
 popup can flip above near the viewport edge. `SwNativeSelect` and
 `NativeSelectField` are compatibility exports.
 
+Pass `showOverflowTooltip` to `SwSelect` to keep option labels and the
+selected value on one line. Hover or focus reveals the full text in a
+New York Tooltip only when it overflows. Single and multiple selection
+share this behavior. Leave it unset to keep the default layout.
+
 Use `SwTooltip` from `@sun-world/ui/sw-tooltip` for short hints on hover and
 keyboard focus. Give icon-only controls their own accessible name.
 
@@ -50,27 +63,16 @@ the expandable panel.
 not import them. The base primitives are intentionally not re-exported from
 this package, so an import path now identifies the owning layer.
 
-## Base UI boundary
+## Component boundary
 
-`@sun-world/base-ui` contains the generic primitive source and public Base UI
-compound components. Product patterns in this package consume those exports;
-application code should import from the owning package directly.
-
-Compatibility differences and caveats:
-
-- `@sun-world/base-ui` follows the current Base Nova API. Its callbacks may
-  include Base UI event-details objects, and its composition uses `render`
-  instead of Radix-style `asChild`.
-- `@sun-world/ui` protocol adapters translate legacy Sun World callback and
-  prop shapes at the boundary. They do not patch the Base UI source or restore
-  Radix-only props on the base package.
-- `SwSelect surface="modal"` is a Sun World surface marker only; the popup
-  keeps Base UI's standard portal behavior. Dialog-safe placement must be
-  treated as an application/layout concern rather than a change to the frozen
-  primitive.
-- Compound compatibility content owns any temporary interaction bridge needed
-  by deprecated `Sun*` adapters. New application code should use `Sw*`
-  protocols or the direct base primitive instead.
+Use Radix `asChild` for trigger composition. The wrappers preserve
+Sun World callbacks, labels, validation messages and dialog return focus.
+Single `SwSelect` fields use New York Select with a popper anchored to the
+trigger. The wrapper encodes an explicit empty option because Radix reserves
+the empty string for clearing. Multiple selection composes the New York
+Button and Dropdown Menu checkbox items, keeps the menu open when toggling
+values and submits one form field per selection. The `surface="modal"`
+marker is preserved on the portalled content.
 
 ## Themes
 
@@ -80,20 +82,10 @@ Tailwind utilities resolve through the standard shadcn variables (`background`,
 tokens onto that surface, so design-family selection and light/dark/system mode
 remain independent.
 
-Apple overlay materials retain reduced-transparency, reduced-motion, and
-increased-contrast fallbacks.
+## Registry updates
 
-## CLI
-
-Run the CLI against the base package only:
-
-```bash
-corepack pnpm dlx shadcn@latest add @base-ui/<component> -c packages/base-ui
-```
-
-The CLI writes the primitive into `packages/base-ui/src/components`. Do not
-copy base primitives into `packages/ui`; add Sun World behavior there only when
-it is a real protocol or product composition.
+Follow the [base package instructions](../base-ui/README.md) for registry
+updates. Keep upstream source in the base package and product behavior here.
 
 ## Verification
 

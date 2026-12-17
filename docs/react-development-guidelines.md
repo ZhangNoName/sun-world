@@ -35,7 +35,7 @@ architecture decision changes them:
 - Vite for application and library builds.
 - Vitest and Testing Library for React tests.
 - Zustand for the existing shared client stores.
-- shadcn Base UI primitives in `@sun-world/base-ui` and Sun World components
+- shadcn New York (Radix UI) primitives in `@sun-world/base-ui` and Sun World components
   in `@sun-world/ui`.
 - `@sun-world/icons/react` for project icons.
 - pnpm 10.15.1 and Node.js 24.17.0 through Corepack.
@@ -422,7 +422,7 @@ They are recommended targets, not current enforced settings.
 
 ## 19. Styling and `@sun-world/ui`
 
-- Reusable controls MUST be built in `@sun-world/ui` from the shadcn Base UI
+- Reusable controls MUST be built in `@sun-world/ui` from the shadcn New York (Radix UI)
   primitives and exported through documented subpaths.
 - Application code MUST use `SwSelect` from `@sun-world/ui/sw-select` for
   single and multiple selection. `SwNativeSelect` and `NativeSelectField`

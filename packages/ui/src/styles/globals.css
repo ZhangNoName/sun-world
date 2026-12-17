@@ -1,4 +1,5 @@
 @import 'tailwindcss' source('../../../../apps/web/src');
+@import 'tw-animate-css';
 @import 'shadcn/tailwind.css';
 @import './index.css';
 @source '../**/*.{ts,tsx}';
@@ -29,4 +30,14 @@
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+
+  body {
+    @apply bg-background text-foreground;
+  }
 }

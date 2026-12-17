@@ -137,7 +137,6 @@ export function AiMessageView({
       ) : hasContent ? (
         <SwTooltip
           disabled={!showTime}
-          trackCursorAxis="both"
           content={
             showTime ? (
               <span>

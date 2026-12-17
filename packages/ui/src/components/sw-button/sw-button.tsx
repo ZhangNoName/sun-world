@@ -11,6 +11,7 @@ export const SwButton = React.forwardRef<HTMLButtonElement, SwButtonProps>(
     return (
       <BaseButton
         ref={ref}
+        type={props.asChild ? undefined : 'button'}
         disabled={disabled || loading}
         aria-busy={loading || undefined}
         {...props}

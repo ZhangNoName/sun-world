@@ -1,3 +1,10 @@
+:root {
+  --radius: 0.625rem;
+  --radius-control: calc(var(--radius) - 2px);
+  --radius-surface: calc(var(--radius) + 4px);
+  --sun-ui-radius: var(--radius-control);
+}
+
 :root:not([data-color-mode]) {
   --background: #f4f8fb;
   --foreground: #334155;
@@ -25,12 +32,10 @@
   --sidebar-accent-foreground: #172033;
   --sidebar-border: #e8eef5;
   --sidebar-ring: #2563eb;
-  --radius: var(--sun-ui-radius, 0.75rem);
   --sun-ui-color-primary: var(--primary);
   --sun-ui-color-danger: var(--destructive);
   --sun-ui-color-success: #16a34a;
   --sun-ui-color-warning: #d97706;
-  --sun-ui-radius: var(--radius-control, var(--radius-md, 8px));
   --sun-ui-border-color: var(--border);
   --sun-ui-surface: var(--card);
   --sun-ui-muted-surface: var(--muted);
@@ -73,36 +78,6 @@
 
 :where(button:disabled) {
   pointer-events: auto;
-}
-
-.sun-tooltip {
-  border: 1px solid var(--border);
-  background: var(--popover);
-  color: var(--popover-foreground);
-  box-shadow: var(--shadow-sm);
-}
-
-.sun-tooltip > [data-side][aria-hidden='true'] {
-  display: none;
-}
-
-@supports (backdrop-filter: blur(1px)) {
-  [data-color-mode='dark'] .sun-dialog__content,
-  [data-color-mode='dark'] .sun-dropdown-menu,
-  [data-color-mode='dark'] .sun-tooltip {
-    border-color: var(--material-border);
-    background: var(--material-chrome);
-    backdrop-filter: blur(24px) saturate(180%);
-  }
-}
-
-@media (prefers-reduced-transparency: reduce) {
-  .sun-dialog__content,
-  .sun-dropdown-menu,
-  .sun-tooltip {
-    background: var(--surface-elevated);
-    backdrop-filter: none;
-  }
 }
 
 .sun-ui-field {

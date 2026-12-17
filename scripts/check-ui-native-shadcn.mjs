@@ -16,11 +16,15 @@ const config = JSON.parse(read('packages/base-ui/components.json'))
 const webConfig = JSON.parse(read('apps/web/components.json'))
 const globals = read('packages/ui/src/styles/globals.css')
 const vite = read('apps/web/vite.config.ts')
-const baseUiRegistry = 'https://ui.shadcn.com/r/styles/base-nova/{name}.json'
+const newYorkRegistry = 'https://ui.shadcn.com/r/styles/new-york-v4/{name}.json'
 
 expect(
-  config.style === 'base-nova',
-  'components.json must use the base-nova baseline'
+  [config, webConfig, JSON.parse(read('packages/ui/components.json'))].every(
+    (entry) =>
+      entry.style === 'new-york' &&
+      entry.registries?.['@new-york'] === newYorkRegistry
+  ),
+  'components.json must use the new-york baseline'
 )
 expect(
   config.tailwind?.css === 'src/styles/globals.css',
@@ -31,20 +35,12 @@ expect(
   'components.json must target the component directory'
 )
 expect(
-  config.registries?.['@base-ui'] === baseUiRegistry,
-  'packages/base-ui/components.json must register the @base-ui namespace'
-)
-expect(
-  webConfig.registries?.['@base-ui'] === baseUiRegistry,
-  'apps/web/components.json must register the @base-ui namespace'
-)
-expect(
   Boolean(basePackage.devDependencies?.shadcn),
   'packages/base-ui must own the shadcn build-time styles'
 )
 expect(
-  Boolean(basePackage.dependencies?.['@base-ui/react']),
-  'packages/base-ui must depend on @base-ui/react'
+  Boolean(basePackage.dependencies?.['radix-ui']),
+  'packages/base-ui must depend on radix-ui'
 )
 expect(
   uiPackage.dependencies?.['@sun-world/base-ui'] === 'workspace:*',
@@ -82,8 +78,11 @@ for (const dependencies of [
   uiPackage.optionalDependencies,
 ]) {
   for (const dependency of Object.keys(dependencies ?? {})) {
-    if (dependency.startsWith('@radix-ui/')) {
-      failures.push(`packages/ui/package.json must not depend on ${dependency}`)
+    if (
+      dependency.startsWith('@radix-ui/') ||
+      dependency === '@base-ui/react'
+    ) {
+      failures.push(`The shared UI packages must not depend on ${dependency}`)
     }
   }
 }
@@ -102,7 +101,7 @@ for (const packageName of ['base-ui', 'ui']) {
       )
     ) {
       failures.push(
-        `Radix source is not allowed: packages/${packageName}/src/${file}`
+        `Use the official radix-ui entrypoint instead of scoped packages: packages/${packageName}/src/${file}`
       )
     }
   }
