@@ -14,6 +14,34 @@ corepack pnpm -s zhihu question 2116234623311206103 --html "D:\Downloads\questio
 
 在线查询默认使用已导入的 Cookie。首次或凭据过期后运行 `cookie-import`。日常查询直接运行 `question`。线上接入前须落实[管理界面要求](../docs/architecture/model-catalog-and-integrations.md#zhihu-cookie-management-before-a-hosted-rollout)，本地文件不随服务部署。
 
+## 拾答 · 本机阅读库
+
+首次使用阅读页前，在仓库根目录运行 `corepack pnpm install --frozen-lockfile` 安装工作区依赖。执行下方命令，浏览器会打开 [全部回答](http://127.0.0.1:8765/)。保持命令运行，按 Ctrl+C 关闭服务。以后重新启动就能离线回看。
+
+```powershell
+corepack pnpm -s zhihu reader
+```
+
+阅读页使用 `apps/web/src/modules/zhihu-reader/` 下的 React 入口和项目共享组件。首次启动或页面和组件源文件更新后，CLI 会调用 Vite 构建到 `tools/zhihu-reader/dist/`。也可以手动运行 `corepack pnpm build:zhihu-reader` 后刷新页面。已构建的页面可离线复用。仅运行命令行查询无需构建阅读页。
+
+1. 点「添加问题」，粘贴知乎问题链接或 ID，选择 1 到 20 条回答，点「读取并保存」。在线读取使用已导入的 Cookie。以提示中的实际保存数为准。
+2. 在列表中选回答，点「收藏」。打开[我的收藏](http://127.0.0.1:8765/#favorites)可按收藏时间倒序回看。可以按问题筛选，也可以搜索标题、作者或正文。取消收藏后仍可在「全部回答」找到它。
+3. 窄屏点「列表」返回。用 Aa 切换字号。「查看原文」会联网打开知乎。阅读库保留抓取到的文本，图片、视频和未展开的内容请看原文。
+4. 点击作者旁的蓝色评论数，首次会使用已导入的 Cookie 打开对应回答，读取知乎评论区首屏的可见一级评论和随附回复。列表中的评论总数来自回答快照，可能包含更多楼中楼。点「去知乎查看」可打开对应回答。
+
+评论面板显示上次成功保存的时间。之后可离线回看，点「刷新评论」才重新联网。访问受限、需要验证或网络出错时，刷新失败会保留已有评论。评论的昵称、文字、点赞数和时间与回答一起保存在本机明文数据库中。
+
+也可以直接从命令行保存，回到已打开的阅读页后刷新。原有 `question` 命令只有显式加 `--save` 才会写入阅读库，过去的终端输出不会自动出现在这里。
+
+```powershell
+corepack pnpm -s zhihu question 2116234623311206103 --limit 10 --save
+corepack pnpm -s zhihu question 2116234623311206103 --html "D:\Downloads\question.html" --save
+```
+
+- 使用 `reader --no-open` 可只打印地址。默认端口被占用时用 `reader --port 0` 自动选择端口。仅监听 127.0.0.1，供受信任的本机用户使用，请勿转发端口。
+- 收藏只写入本机，不同步知乎。重复读取同一回答会更新快照并保留收藏，本次没读到的旧回答也会保留。读取已存回答无需联网或 Cookie。需要人工验证时，在上面的在线命令中加 `--interactive` 完成验证。
+- 标题、正文、作者、互动数据和收藏时间保存在仓库外的明文 SQLite 文件中。Windows 路径为 `%LOCALAPPDATA%\sun-world\zhihu-reader\library.sqlite3`，其他系统默认为 `~/.local/share/sun-world/zhihu-reader/library.sqlite3`。请勿共享或提交数据库。Cookie 仍由原导入工具独立管理。
+
 ## 备用浏览器登录
 
 先运行 `login`，在正常启动的 Edge 窗口完成知乎登录和必要的验证。看到知乎首页后，关闭这个专用窗口，再运行 `question <问题ID> --auth browser`。两个命令不能同时占用同一目录。切换 Chrome 时，两条命令都加 `--browser chrome` 并单独登录。

@@ -37,6 +37,7 @@
     "test:contracts": "pnpm -F @sun-world/contracts run test",
     "test:cli": "pnpm -F @sun-world/cli run test",
     "sun": "node packages/cli/bin/sun-world.mjs",
+    "build:zhihu-reader": "pnpm -C apps/web exec vite build --config vite.zhihu.config.ts",
     "zhihu": "uv run --with-requirements tools/zhihu-requirements.txt python -X utf8 tools/zhihu.py",
     "test:zhihu": "uv run --with-requirements tools/zhihu-requirements.txt python -m unittest discover -s tools -p test_zhihu.py",
     "sun-ai": "node tools/sun-ai-cli/src/cli.mjs",

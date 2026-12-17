@@ -4,12 +4,23 @@ import os
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
+from http.client import HTTPConnection
 from pathlib import Path
+from threading import Thread
 from unittest.mock import patch
 
 from zhihu import arguments, main, request
 from zhihu_auth import cookie_file, parse_cookie, validate_and_save
+from zhihu_comments import parse_comments
+from zhihu_library import (
+    comment_snapshot,
+    library_path,
+    list_answers,
+    save_question,
+    set_favorite,
+)
 from zhihu_question import browser_page, parse_question, profile_dir, resource_id
+from zhihu_reader import Reader
 
 
 def card(number, qid="123"):
@@ -349,3 +360,273 @@ class TestZhihu(unittest.TestCase):
             self.assertEqual((code, out), (1, ""))
             self.assertNotIn("private detail", err)
             self.assertIn("error", json.loads(err))
+
+
+class TestReader(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        local = patch.dict(os.environ, {"LOCALAPPDATA": tmp.name})
+        local.start()
+        self.addCleanup(local.stop)
+        self.folder = Path(tmp.name)
+        self.question = parse_question("<h1>示例</h1>" + card(1) + card(2), "123", 2)
+
+    def start_reader(self):
+        server = Reader(0)
+        self.addCleanup(server.server_close)
+        thread = Thread(
+            target=server.serve_forever, kwargs={"poll_interval": 0.03}, daemon=True
+        )
+        thread.start()
+        self.addCleanup(thread.join)
+        self.addCleanup(server.shutdown)
+        return server
+
+    def test_comments_only_include_visible_text_and_one_level_of_replies(self):
+        child = {
+            "id": "2",
+            "content": "楼中楼",
+            "author": {"name": "小林", "token": "private"},
+        }
+        row = {
+            "id": "1",
+            "content": "<p>甲<b>乙</b><script>private</script></p>",
+            "like_count": 2,
+            "child_comments": [child],
+        }
+        hidden = [
+            dict(child, id=index + 10, **{flag: True})
+            for index, flag in enumerate(
+                ("is_delete", "collapsed", "reviewing", "is_visible_only_to_myself")
+            )
+        ]
+        rows = parse_comments({"data": [row, row, *hidden]})
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["content"], "甲乙")
+        self.assertEqual(rows[0]["replies"][0]["author"], "小林")
+        self.assertNotIn("private", str(rows))
+        self.assertEqual(parse_comments({"data": [], "paging": {"is_end": True}}), [])
+        for invalid in ({"error": "blocked"}, {"data": hidden}, {"data": []}):
+            with self.assertRaises((TypeError, ValueError)):
+                parse_comments(invalid)
+
+    def test_comments_require_saved_answer_and_cache_per_answer(self):
+        save_question(self.question)
+        server = self.start_reader()
+        headers = {
+            "Origin": server.origin,
+            "X-Reader": server.token,
+            "Content-Type": "application/json",
+        }
+
+        def fetch(answer_id, refresh=False):
+            conn = HTTPConnection(server.host, timeout=3)
+            self.addCleanup(conn.close)
+            conn.request(
+                "POST",
+                "/api/comments",
+                json.dumps({"id": answer_id, "refresh": refresh}),
+                headers,
+            )
+            response = conn.getresponse()
+            return response.status, json.loads(response.read())
+
+        with (
+            patch(
+                "zhihu_reader.read_cookie", return_value={"demo": "mock"}
+            ) as credentials,
+            patch("zhihu_reader.read_comments") as read,
+        ):
+            self.assertEqual(fetch("3")[0], 400)
+            credentials.assert_not_called()
+            read.return_value = [{"content": "示例"}]
+            status, first = fetch("1")
+            self.assertEqual(status, 200)
+            self.assertEqual(fetch("1"), (200, first))
+            read.assert_called_once_with("123", "1", {"demo": "mock"})
+            credentials.assert_called_once()
+            read.side_effect = ValueError("访问受限")
+            self.assertEqual(fetch("1", True)[0], 400)
+            self.assertEqual(fetch("1"), (200, first))
+            self.assertIsNone(comment_snapshot("2")[1])
+
+    def test_save_opt_in_and_inline_text(self):
+        path = self.folder / "example.html"
+        path.write_text(
+            "<h1>示例</h1>"
+            + card(1).replace("甲", "你好<strong>世界</strong>。<br>下一行"),
+            encoding="utf-8",
+        )
+        args = ("question", "123", "--html", str(path), "--json")
+        self.assertEqual(run_cli(*args)[0], 0)
+        self.assertFalse(library_path().exists())
+        code, out, _ = run_cli(*args, "--save")
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            json.loads(out)["answers"][0]["content"], "你好世界。\n下一行\n乙"
+        )
+        self.assertEqual(list_answers()[0]["content"], "你好世界。\n下一行\n乙")
+
+    def test_refresh_same_answer_keeps_bookmark_and_older_answers(self):
+        save_question(self.question)
+        set_favorite("1", True)
+        first = self.question["answers"][0]
+        first.update(votes=9000, content="")
+        save_question(dict(self.question, answers=[first]))
+        a, b = list_answers()
+        self.assertEqual((a["votes"], a["content"], b["id"]), (9000, "甲\n乙", "2"))
+        self.assertTrue(a["favorite"])
+        set_favorite("1", False)
+        self.assertIsNone(list_answers()[0]["favorite"])
+        self.assertEqual(len(list_answers()), 2)
+        with self.assertRaises(ValueError):
+            set_favorite("9", True)
+
+    def test_reader_rejects_foreign_and_malformed_requests(self):
+        server = self.start_reader()
+        headers = {
+            "Origin": server.origin,
+            "X-Reader": server.token,
+            "Content-Type": "application/json",
+        }
+        with patch("zhihu_reader.read_cookie") as credentials:
+            for changes, status in [
+                ({"Origin": "https://example.org"}, 403),
+                ({"Host": "example.org"}, 403),
+                ({"X-Reader": ""}, 403),
+                ({}, 400),
+            ]:
+                conn = HTTPConnection(server.host, timeout=3)
+                self.addCleanup(conn.close)
+                conn.request(
+                    "POST",
+                    "/api/question",
+                    json.dumps({"target": "https://example.org/question/1"}),
+                    headers | changes,
+                )
+                self.assertEqual(conn.getresponse().status, status)
+            credentials.assert_not_called()
+
+    @unittest.skipUnless(os.environ.get("ZHIHU_TEST_EDGE") == "1", "需要本机 Edge")
+    def test_reader_question_menu_wraps_and_matches_controls(self):
+        from playwright.sync_api import sync_playwright
+
+        title = "很长的问题标题" * 9 + "ABC" * 18 + "？"
+        save_question(dict(self.question, title=title))
+        server = self.start_reader()
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(channel="msedge", chromium_sandbox=True)
+            page = browser.new_page()
+            page.set_default_timeout(4500)
+            for width in (873, 390):
+                page.set_viewport_size({"width": width, "height": 889})
+                page.goto(server.origin)
+                page.wait_for_selector(".entry")
+                trigger = page.get_by_role("combobox", name="按问题筛选")
+                trigger.click()
+                option = page.get_by_role("option", name=title)
+                option.wait_for()
+                popup = page.locator('[data-slot="select-content"]')
+                radius = "el => getComputedStyle(el).borderTopLeftRadius"
+                self.assertEqual(
+                    trigger.evaluate(radius), page.locator("#search").evaluate(radius)
+                )
+                self.assertEqual(popup.evaluate(radius), trigger.evaluate(radius))
+                self.assertTrue(
+                    popup.evaluate(
+                        "el => parseFloat(getComputedStyle(el).paddingLeft) > 0"
+                    )
+                )
+                self.assertTrue(
+                    option.evaluate("el => el.scrollWidth <= el.clientWidth")
+                )
+                self.assertGreater(
+                    option.evaluate("el => el.offsetHeight"),
+                    trigger.evaluate("el => el.offsetHeight"),
+                )
+                option.click()
+                popup.wait_for(state="hidden")
+                self.assertEqual(trigger.inner_text(), title)
+                self.assertTrue(
+                    trigger.evaluate("el => el.scrollWidth <= el.clientWidth")
+                )
+                self.assertEqual(
+                    trigger.locator(".question-title").evaluate(
+                        "el => getComputedStyle(el).textOverflow"
+                    ),
+                    "ellipsis",
+                )
+            browser.close()
+
+    @unittest.skipUnless(os.environ.get("ZHIHU_TEST_EDGE") == "1", "需要本机 Edge")
+    def test_reader_import_bookmark_restart_search_and_mobile(self):
+        from playwright.sync_api import sync_playwright
+
+        self.question["answers"][0]["content"] = "<img src=x>测试文字"
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(channel="msedge", chromium_sandbox=True)
+            page = browser.new_page()
+            page.set_default_timeout(4500)
+            server = self.start_reader()
+            page.goto(server.origin)
+            page.locator("#empty button").click()
+            page.fill("#target", "123")
+            with (
+                patch("zhihu_reader.read_cookie", return_value={"demo": "mock"}),
+                patch("zhihu_reader.read_question", return_value=self.question) as read,
+            ):
+                page.click("#submit")
+                page.wait_for_selector("#reader")
+                read.assert_called_once_with("123", 10, cookies={"demo": "mock"})
+            self.assertEqual(page.locator("#content img").count(), 0)
+            with (
+                patch("zhihu_reader.read_cookie", return_value={}),
+                patch("zhihu_reader.read_comments") as comments,
+            ):
+                comments.return_value = parse_comments(
+                    {
+                        "data": [
+                            {
+                                "id": "1",
+                                "content": "&lt;img&gt;评论",
+                                "child_comments": [{"id": "2", "content": "回复"}],
+                            }
+                        ]
+                    }
+                )
+                page.click("#open-comments")
+                page.wait_for_selector("#comment-list ol li")
+                self.assertEqual(page.locator("#comment-list img").count(), 0)
+                comments.side_effect = ValueError("访问受限")
+                page.click("#refresh-comments")
+                page.wait_for_selector("#comment-status.failed")
+                self.assertIn("回复", page.inner_text("#comment-list"))
+                page.keyboard.press("Escape")
+            page.click("#bookmark")
+            page.wait_for_selector("#bookmark[aria-pressed=true]")
+            server.shutdown()
+            server.server_close()
+            with patch("zhihu_reader.read_cookie") as credentials:
+                page.goto(self.start_reader().origin + "#favorites")
+                page.wait_for_selector(".entry")
+                self.assertEqual(page.get_attribute("#saved", "aria-pressed"), "true")
+                self.assertEqual(page.locator(".entry").count(), 1)
+                self.assertIn("测试文字", page.inner_text("#content"))
+                page.click("#bookmark")
+                page.wait_for_selector("#empty")
+                page.click("#all")
+                page.click("#next")
+                self.assertIn("作者2", page.inner_text("#author"))
+                page.fill("#search", "测试文字")
+                self.assertEqual(page.locator(".entry").count(), 1)
+                page.set_viewport_size({"width": 390, "height": 760})
+                page.click(".entry")
+                self.assertTrue(page.is_visible("#content"))
+                page.click("#open-comments")
+                page.wait_for_selector("#comment-list ol li")
+                page.get_by_role("button", name="关闭", exact=True).click()
+                page.click("#back")
+                self.assertTrue(page.is_visible("#list"))
+                credentials.assert_not_called()
+            browser.close()

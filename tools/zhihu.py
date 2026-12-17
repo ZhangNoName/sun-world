@@ -30,6 +30,12 @@ def arguments(argv):
     sign_in = command("login", "在 CLI 专用浏览器中登录知乎")
     command("cookie-import", "在本机窗口手动导入自己的知乎 Cookie，验证通过后保存")
     question = command("question", "按页面顺序读取回答", param="target")
+    question.add_argument(
+        "--save", action="store_true", help="将读取结果保存在本机阅读库"
+    )
+    reader = commands.add_parser("reader", help="打开本机阅读库，查看回答和收藏")
+    reader.add_argument("--no-open", action="store_true", help="只打印本机地址")
+    reader.add_argument("--port", type=int, default=8765, help="本机端口，默认 8765")
     mode = question.add_mutually_exclusive_group()
     mode.add_argument("--html", help="离线读取已保存的 UTF-8 问题页")
     mode.add_argument(
@@ -169,6 +175,10 @@ def render_question(result, args):
 
 def main(argv):
     args = arguments(argv)
+    if args.command == "reader":
+        from zhihu_reader import serve
+
+        return serve(args.port, not args.no_open)
     as_json = args.json or getattr(args, "format", None) == "json"
     try:
         if args.command == "login":
@@ -184,6 +194,10 @@ def main(argv):
                 args.browser,
                 cookies=read_cookie() if args.auth == "cookie" else None,
             )
+            if args.save:
+                from zhihu_library import save_question
+
+                save_question(result)
             if len(result["answers"]) < args.limit:
                 print(
                     f"本次只读取到 {len(result['answers'])} 条回答。", file=sys.stderr

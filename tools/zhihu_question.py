@@ -154,6 +154,21 @@ def count(label):
     return round(float(match[1].replace(",", "")) * (10000 if match[2] else 1))
 
 
+def answer_text(body):
+    if body is None:
+        return ""
+    # Inline emphasis and links belong in their surrounding paragraph.
+    for element in body.select("script, style, noscript"):
+        element.decompose()
+    for element in body.select("br"):
+        element.replace_with("\n")
+    for element in body.select("p, div, li, pre, h1, h2, h3, h4, blockquote, tr"):
+        element.insert_before("\n")
+        element.insert_after("\n")
+    lines = body.get_text().replace("\u200b", "").splitlines()
+    return "\n".join(line.strip() for line in lines if line.strip())
+
+
 def parse_question(html, qid, limit):
     soup = BeautifulSoup(html, "html.parser")
     url = f"{SITE}/question/{qid}"
@@ -197,7 +212,7 @@ def parse_question(html, qid, limit):
             "votes": count(text(vote_button)),
             "comments": 0 if "添加评论" in comments else count(comments),
             "time": text(link),
-            "content": body.get_text("\n", strip=True) if body else "",
+            "content": answer_text(body),
         }
         if len(answers) == limit:
             break
