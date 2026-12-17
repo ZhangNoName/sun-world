@@ -45,9 +45,8 @@ export function AnswerView({
       <div className="reader-toolbar">
         <SwButton id="back" variant="ghost" size="sm" onClick={onBack}>
           <SunIcon name="chevron-left" />
-          列表
+          返回
         </SwButton>
-        <span className="source font-semibold text-primary">知乎回答</span>
         <div className="grow" />
         <SwTooltip content="切换字号">
           <SwButton

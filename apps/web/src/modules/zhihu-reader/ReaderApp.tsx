@@ -1,57 +1,17 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Badge } from '@sun-world/base-ui/badge'
 import { Card } from '@sun-world/base-ui/card'
 import { Skeleton } from '@sun-world/base-ui/skeleton'
 import { SunIcon } from '@sun-world/icons/react'
-import { List } from '@sun-world/ui/list'
 import { SwButton } from '@sun-world/ui/sw-button'
 import { SwInput } from '@sun-world/ui/sw-input'
 import { SwSelect } from '@sun-world/ui/sw-select'
 import { toast } from '@sun-world/ui/toast'
-import { type Answer, request, message, count } from './api'
+import { type Answer, request, message } from './api'
+import { AnswerCard } from './AnswerCard'
 import { AnswerView } from './AnswerView'
-import { AuthorAvatar } from './AuthorAvatar'
+import { QuestionCard } from './QuestionCard'
 import { AddQuestion } from './ReaderDialogs'
-
-function Entry({
-  answer,
-  active,
-  showTitle,
-}: {
-  answer: Answer
-  active: boolean
-  showTitle: boolean
-}) {
-  const name = answer.author || '未知作者'
-  return (
-    <span className="entry" aria-current={active}>
-      <span className="flex items-center gap-2">
-        <AuthorAvatar name={name} />
-        <strong className="truncate">{name}</strong>
-        <span className="ml-auto flex items-center gap-1 text-xs text-muted-foreground">
-          <SunIcon name="thumbs-up" size={15} />
-          {count(answer.votes)}
-        </span>
-        {!!answer.favorite && (
-          <SunIcon
-            name="star"
-            size={16}
-            className="shrink-0 text-primary"
-            fill="currentColor"
-            title="已收藏"
-            decorative={false}
-          />
-        )}
-      </span>
-      {showTitle && (
-        <strong className="mt-2 block truncate">{answer.title}</strong>
-      )}
-      <span className="mt-2 line-clamp-2 leading-relaxed wrap-anywhere text-muted-foreground">
-        {answer.content.slice(0, 160) || '暂无文本，请查看原文'}
-      </span>
-    </span>
-  )
-}
 
 function Empty({
   title,
@@ -65,13 +25,23 @@ function Empty({
   onClick: () => void
 }) {
   return (
-    <Card id="empty" className="items-center justify-center p-6 text-center">
+    <Card
+      id="empty"
+      className="min-h-72 items-center justify-center p-6 text-center"
+    >
       <SunIcon name="file-text" size={40} className="text-primary" />
       <h2 className="text-xl font-semibold">{title}</h2>
       <p className="text-muted-foreground">{description}</p>
       <SwButton onClick={onClick}>{label}</SwButton>
     </Card>
   )
+}
+
+type Page = {
+  questionId?: string
+  answerId?: string
+  top?: number
+  focus?: string
 }
 
 export function ReaderApp() {
@@ -83,11 +53,20 @@ export function ReaderApp() {
   )
   const [query, setQuery] = useState('')
   const [question, setQuestion] = useState('all')
-  const [selected, setSelected] = useState('')
-  const [reading, setReading] = useState(false)
+  const [page, setPage] = useState<Page>(() => history.state ?? {})
   const [adding, setAdding] = useState(false)
   const [saving, setSaving] = useState(false)
-  const list = useRef<HTMLDivElement>(null)
+  const listPage = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    function syncPage() {
+      setPage(history.state ?? {})
+      setFavorites(location.hash === '#favorites')
+    }
+    window.addEventListener('popstate', syncPage)
+    return () => window.removeEventListener('popstate', syncPage)
+  }, [])
+
   useEffect(() => {
     const controller = new AbortController()
     request('answers', {}, controller.signal)
@@ -118,50 +97,73 @@ export function ReaderApp() {
           text.toLowerCase().includes(keyword)
         ))
   )
-  const position = Math.max(
-    0,
-    visible.findIndex((a) => a.id === selected)
-  )
-  const answer = visible[position]
-  const multiple = visible.some((a) => a.question !== answer.question)
-  useEffect(() => {
-    list.current
-      ?.querySelector('[aria-current=true]')
-      ?.scrollIntoView?.({ block: 'nearest' })
-  }, [answer?.id, reading])
+  const groups = new Map<string, Answer[]>()
+  for (const item of visible) {
+    const group = groups.get(item.question)
+    if (group) group.push(item)
+    else groups.set(item.question, [item])
+  }
+  const current = page.questionId ? groups.get(page.questionId) : undefined
+  const position = current?.findIndex((a) => a.id === page.answerId) ?? -1
+  const answer = current?.[position]
+
+  useLayoutEffect(() => {
+    if (!ready || !listPage.current) return
+    listPage.current.scrollTop = page.top ?? 0
+    if (page.focus)
+      document.getElementById(page.focus)?.focus({ preventScroll: true })
+  }, [page, ready])
+
+  function openPage(next: Page, focus: string) {
+    history.replaceState(
+      { ...page, top: listPage.current?.scrollTop, focus },
+      ''
+    )
+    history.pushState(next, '')
+    setPage(next)
+  }
 
   function selectScope(value: boolean, id = 'all') {
     setFavorites(value)
     history.replaceState(null, '', value ? '#favorites' : '/')
+    setPage({})
     setQuestion(id)
     setQuery('')
-    setSelected('')
-    setReading(false)
+    if (listPage.current) listPage.current.scrollTop = 0
   }
-  function read(a: Answer) {
-    setSelected(a.id)
-    setReading(true)
+
+  function changeAnswer(a: Answer) {
+    const next = { questionId: a.question, answerId: a.id }
+    history.replaceState(next, '')
+    setPage(next)
   }
-  async function toggleFavorite() {
+
+  async function toggleFavorite(target: Answer) {
     if (saving) return
     setSaving(true)
     try {
       const { favorite } = await request('favorite', {
-        id: answer.id,
-        favorite: !answer.favorite,
+        id: target.id,
+        favorite: !target.favorite,
       })
       setAnswers((rows) =>
-        rows.map((a) => (a.id === answer.id ? { ...a, favorite } : a))
+        rows.map((a) => (a.id === target.id ? { ...a, favorite } : a))
       )
-      if (favorites && !favorite) {
-        const adjacent = visible[position + 1] || visible[position - 1]
-        setSelected((id) =>
-          !id || id === answer.id ? (adjacent?.id ?? '') : id
-        )
-        if (!adjacent) setReading(false)
+      if (
+        favorites &&
+        !favorite &&
+        current &&
+        history.state?.questionId === target.question
+      ) {
+        if (current.length === 1) {
+          history.go(history.state.answerId ? -2 : -1)
+        } else if (history.state.answerId === target.id) {
+          const index = current.indexOf(target)
+          changeAnswer(current[index + 1] || current[index - 1])
+        }
       }
       toast.success(
-        favorite ? '已加入我的收藏' : '已取消收藏，仍可在全部回答中查看'
+        favorite ? '已加入我的收藏' : '已取消收藏，仍可在阅读库中查看'
       )
     } catch (reason) {
       toast.error(message(reason))
@@ -180,7 +182,7 @@ export function ReaderApp() {
           onClick={() => location.reload()}
         />
       )
-    if (!ready) return <Skeleton className="h-full" />
+    if (!ready) return <Skeleton className="h-72" />
     if (!answers.length)
       return (
         <Empty
@@ -195,7 +197,7 @@ export function ReaderApp() {
         <Empty
           title="还没有收藏"
           description="阅读时点击「收藏」，就能在这里找到这条回答。"
-          label="浏览全部回答"
+          label="浏览全部问题"
           onClick={() => selectScope(false)}
         />
       )
@@ -208,8 +210,63 @@ export function ReaderApp() {
       />
     )
   }
+  if (answer && current)
+    return (
+      <main className="library reading">
+        <AnswerView
+          answer={answer}
+          saving={saving}
+          onFavorite={() => toggleFavorite(answer)}
+          onBack={() => history.back()}
+          position={position}
+          total={current.length}
+          onNavigate={(step) => changeAnswer(current[position + step])}
+        />
+      </main>
+    )
+
+  if (current)
+    return (
+      <div className="library" ref={listPage}>
+        <header>
+          <div className="reader-bar">
+            <SwButton
+              id="back-to-questions"
+              variant="ghost"
+              onClick={() => history.back()}
+            >
+              <SunIcon name="chevron-left" />
+              {favorites ? '我的收藏' : '问题列表'}
+            </SwButton>
+            <span className="ml-auto text-sm text-muted-foreground">
+              {current.length} 条回答
+            </span>
+          </div>
+        </header>
+        <main>
+          <h1 className="answer-heading">{current[0].title}</h1>
+          <div id="answers" className="card-list">
+            {current.map((item) => (
+              <AnswerCard
+                key={item.id}
+                answer={item}
+                saving={saving}
+                onFavorite={() => toggleFavorite(item)}
+                onRead={() =>
+                  openPage(
+                    { questionId: item.question, answerId: item.id },
+                    'answer-' + item.id
+                  )
+                }
+              />
+            ))}
+          </div>
+        </main>
+      </div>
+    )
+
   return (
-    <div className="library" data-reading={reading && !!answer}>
+    <div className="library" ref={listPage}>
       <header>
         <div className="reader-bar">
           <div className="brand">
@@ -224,7 +281,7 @@ export function ReaderApp() {
               onClick={() => selectScope(false)}
             >
               <SunIcon name="list" />
-              全部回答
+              阅读库
             </SwButton>
             <SwButton
               id="saved"
@@ -248,8 +305,7 @@ export function ReaderApp() {
               value={query}
               onValueChange={(value) => {
                 setQuery(value)
-                setSelected('')
-                setReading(false)
+                if (listPage.current) listPage.current.scrollTop = 0
               }}
             />
           </div>
@@ -264,71 +320,51 @@ export function ReaderApp() {
           </SwButton>
         </div>
       </header>
-      <main data-empty={!answer}>
-        <Card className="reader-card answer-sidebar">
-          <div className="reader-toolbar">
+      <main>
+        {ready && answers.length > 0 && (
+          <div className="library-filters">
+            <div className="flex items-center gap-2">
+              <h1>
+                {keyword ? '搜索结果' : favorites ? '我的收藏' : '问题列表'}
+              </h1>
+              <Badge variant="secondary" className="bg-primary/10 text-primary">
+                {groups.size}
+              </Badge>
+            </div>
             <SwSelect
               id="questions"
               label="按问题筛选"
               hideVisibleLabel
-              popupClassName="question-options p-1"
+              showOverflowTooltip
               options={[
                 { value: 'all', label: '全部问题' },
                 ...Array.from(questions, ([value, label]) => ({
                   value,
-                  label: (
-                    <span className="question-title" title={label}>
-                      {label}
-                    </span>
-                  ),
+                  label,
                 })),
               ]}
               value={question}
               onValueChange={(value) => {
                 setQuestion(value)
-                setSelected('')
-                setReading(false)
+                if (listPage.current) listPage.current.scrollTop = 0
               }}
             />
-            <span className="shrink-0 text-xs text-muted-foreground">
-              {visible.length} 条
-            </span>
           </div>
-          <div
-            className="reader-scroll"
-            id="list"
-            ref={list}
-            aria-label="回答列表"
-          >
-            {answer && (
-              <List
-                items={visible}
-                onSelect={read}
-                renderItem={(a) => (
-                  <Entry
-                    answer={a}
-                    active={answer.id === a.id}
-                    showTitle={multiple}
-                  />
-                )}
+        )}
+        {groups.size ? (
+          <div id="list" className="card-list">
+            {Array.from(groups, ([id, items]) => (
+              <QuestionCard
+                key={id}
+                answers={items}
+                onRead={() => openPage({ questionId: id }, 'question-' + id)}
               />
-            )}
+            ))}
           </div>
-          <div className="local-note">仅保存在本机</div>
-        </Card>
-        {answer ? (
-          <AnswerView
-            answer={answer}
-            saving={saving}
-            onFavorite={toggleFavorite}
-            onBack={() => setReading(false)}
-            position={position}
-            total={visible.length}
-            onNavigate={(step) => read(visible[position + step])}
-          />
         ) : (
           emptyView()
         )}
+        <div className="local-note">仅保存在本机</div>
       </main>
       {adding && (
         <AddQuestion

@@ -2,6 +2,8 @@
 
 ## 当前工作
 
+2026-12-17，[拾答阅读库](../tools/zhihu.md)按问题、回答和全文分层浏览，两个列表均采用单列卡片。共享组件迁移至官方 shadcn New York，详见[组件与阅读库交接](handoff/branches/feat-ui-new-york.md)。Web 全量检查和含 Edge 的 26 项知乎测试通过。阅读库与登录凭据留在本机，未发布文章或执行部署。
+
 2026-12-17，在仓库内新增[知乎 CLI 本地试用工具](../tools/zhihu.md)，保留现有官方 CLI 适配器。仅同步代码和文档，未部署。
 
 - `package.json` 增加 `zhihu` 和 `test:zhihu`。`tools/zhihu.py` 接入上游命令，`tools/zhihu_auth.py` 在本机窗口导入 Cookie，在线校验成功后才替换仓库外的明文文件。`tools/zhihu_question.py` 在线读回答时默认使用已导入的 Cookie，可用 `--auth browser` 切换到专用浏览器。读取离线 HTML 时无需凭据。

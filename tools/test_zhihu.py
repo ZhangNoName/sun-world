@@ -509,7 +509,7 @@ class TestReader(unittest.TestCase):
             credentials.assert_not_called()
 
     @unittest.skipUnless(os.environ.get("ZHIHU_TEST_EDGE") == "1", "需要本机 Edge")
-    def test_reader_question_menu_wraps_and_matches_controls(self):
+    def test_reader_question_menu_shows_tooltip_only_for_overflow(self):
         from playwright.sync_api import sync_playwright
 
         title = "很长的问题标题" * 9 + "ABC" * 18 + "？"
@@ -524,38 +524,114 @@ class TestReader(unittest.TestCase):
                 page.goto(server.origin)
                 page.wait_for_selector(".entry")
                 trigger = page.get_by_role("combobox", name="按问题筛选")
+                # Radix hides the trigger from the accessibility tree while open.
+                radius = "el => getComputedStyle(el).borderTopLeftRadius"
+                control_radius = trigger.evaluate(radius)
+                self.assertEqual(
+                    page.locator("#search").evaluate(radius), control_radius
+                )
+                self.assertEqual(page.locator("#add").evaluate(radius), control_radius)
                 trigger.click()
                 option = page.get_by_role("option", name=title)
                 option.wait_for()
                 popup = page.locator('[data-slot="select-content"]')
-                radius = "el => getComputedStyle(el).borderTopLeftRadius"
-                self.assertEqual(
-                    trigger.evaluate(radius), page.locator("#search").evaluate(radius)
-                )
-                self.assertEqual(popup.evaluate(radius), trigger.evaluate(radius))
+                self.assertEqual(popup.evaluate(radius), control_radius)
+                viewport = popup.locator("[data-radix-select-viewport]")
                 self.assertTrue(
-                    popup.evaluate(
+                    viewport.evaluate(
                         "el => parseFloat(getComputedStyle(el).paddingLeft) > 0"
                     )
                 )
                 self.assertTrue(
                     option.evaluate("el => el.scrollWidth <= el.clientWidth")
                 )
-                self.assertGreater(
+                short = page.get_by_role("option", name="全部问题")
+                tooltip = page.get_by_role("tooltip")
+                short.hover()
+                self.assertEqual(tooltip.count(), 0)
+                self.assertEqual(
                     option.evaluate("el => el.offsetHeight"),
-                    trigger.evaluate("el => el.offsetHeight"),
+                    short.evaluate("el => el.offsetHeight"),
                 )
+                option.hover()
+                tooltip.wait_for()
+                self.assertEqual(tooltip.inner_text(), title)
+                bounds = page.locator('[data-slot="tooltip-content"]').bounding_box()
+                self.assertGreaterEqual(bounds["x"], 0)
+                self.assertLessEqual(bounds["x"] + bounds["width"], width)
+                # Move through the spot where the closing tooltip used to jump.
+                label = option.locator('[data-slot="tooltip-trigger"]').bounding_box()
+                row = short.bounding_box()
+                page.mouse.move(
+                    label["x"] + label["width"] / 2, row["y"] + row["height"] / 2
+                )
+                tooltip.wait_for(state="detached")
+                self.assertTrue(short.evaluate("el => el === document.activeElement"))
+                option.hover()
+                tooltip.wait_for()
+                self.assertEqual(tooltip.inner_text(), title)
                 option.click()
                 popup.wait_for(state="hidden")
+                tooltip.wait_for(state="hidden")
                 self.assertEqual(trigger.inner_text(), title)
                 self.assertTrue(
                     trigger.evaluate("el => el.scrollWidth <= el.clientWidth")
                 )
+                trigger.hover()
+                tooltip.wait_for()
+                self.assertEqual(tooltip.inner_text(), title)
+                trigger.click()
+                short.wait_for()
+                page.keyboard.press("Home")
+                tooltip.wait_for(state="hidden")
+                page.keyboard.press("ArrowDown")
+                tooltip.wait_for()
+                self.assertEqual(tooltip.inner_text(), title)
+                page.keyboard.press("Enter")
+                popup.wait_for(state="hidden")
+                self.assertEqual(trigger.inner_text(), title)
+            browser.close()
+
+    @unittest.skipUnless(os.environ.get("ZHIHU_TEST_EDGE") == "1", "需要本机 Edge")
+    def test_reader_single_column_questions_and_return_position(self):
+        from playwright.sync_api import sync_playwright
+
+        for number in range(10):
+            qid = str(200 + number)
+            html = f"<h1>问题 {qid}</h1>" + card(100 + number, qid)
+            save_question(parse_question(html, qid, 1))
+        server = self.start_reader()
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(channel="msedge", chromium_sandbox=True)
+            page = browser.new_page()
+            page.set_default_timeout(4500)
+            for width in (1320, 390):
+                page.set_viewport_size({"width": width, "height": 760})
+                page.goto(server.origin)
+                cards = page.locator("#list .entry")
+                cards.first.wait_for()
+                self.assertEqual(cards.count(), 10)
+                first, second = cards.first.bounding_box(), cards.nth(1).bounding_box()
+                self.assertEqual(first["x"], second["x"])
+                self.assertGreater(second["y"], first["y"] + first["height"])
+                cards.last.scroll_into_view_if_needed()
+                top = page.locator(".library").evaluate("el => el.scrollTop")
+                self.assertGreater(top, 0)
+                cards.last.click()
+                page.click("#answers .entry")
+                page.wait_for_selector("#reader")
+                self.assertTrue(page.is_disabled("#next"))
+                self.assertTrue(page.is_disabled("#previous"))
+                page.go_back()
+                page.click("#back-to-questions")
+                cards.last.wait_for()
                 self.assertEqual(
-                    trigger.locator(".question-title").evaluate(
-                        "el => getComputedStyle(el).textOverflow"
-                    ),
-                    "ellipsis",
+                    page.locator(".library").evaluate("el => el.scrollTop"), top
+                )
+                self.assertTrue(
+                    cards.last.locator(".entry-link").evaluate(
+                        "el => el === document.activeElement"
+                    )
                 )
             browser.close()
 
@@ -577,6 +653,12 @@ class TestReader(unittest.TestCase):
                 patch("zhihu_reader.read_question", return_value=self.question) as read,
             ):
                 page.click("#submit")
+                page.wait_for_selector(".entry")
+                self.assertEqual(page.locator(".entry").count(), 1)
+                self.assertIn("2 条回答", page.inner_text(".entry"))
+                self.assertFalse(page.is_visible("#reader"))
+                page.click("#list .entry")
+                page.click("#answers .entry")
                 page.wait_for_selector("#reader")
                 read.assert_called_once_with("123", 10, cookies={"demo": "mock"})
             self.assertEqual(page.locator("#content img").count(), 0)
@@ -612,21 +694,42 @@ class TestReader(unittest.TestCase):
                 page.wait_for_selector(".entry")
                 self.assertEqual(page.get_attribute("#saved", "aria-pressed"), "true")
                 self.assertEqual(page.locator(".entry").count(), 1)
+                page.click("#list .entry")
+                page.click("#answers .entry")
                 self.assertIn("测试文字", page.inner_text("#content"))
                 page.click("#bookmark")
                 page.wait_for_selector("#empty")
                 page.click("#all")
+                page.click("#list .entry")
+                page.click("#answers .entry")
                 page.click("#next")
                 self.assertIn("作者2", page.inner_text("#author"))
+                page.go_back()
+                cards = page.locator("#answers .entry")
+                cards.first.wait_for()
+                self.assertEqual(cards.count(), 2)
+                first, second = cards.first.bounding_box(), cards.nth(1).bounding_box()
+                self.assertEqual(first["x"], second["x"])
+                self.assertGreater(second["y"], first["y"] + first["height"])
+                page.click("#back-to-questions")
                 page.fill("#search", "测试文字")
                 self.assertEqual(page.locator(".entry").count(), 1)
                 page.set_viewport_size({"width": 390, "height": 760})
-                page.click(".entry")
+                page.click("#list .entry")
+                page.click("#answers .entry")
                 self.assertTrue(page.is_visible("#content"))
                 page.click("#open-comments")
                 page.wait_for_selector("#comment-list ol li")
                 page.get_by_role("button", name="关闭", exact=True).click()
                 page.click("#back")
-                self.assertTrue(page.is_visible("#list"))
+                page.click("#answers [aria-haspopup=dialog]")
+                page.wait_for_selector("#comment-list ol li")
+                page.keyboard.press("Escape")
+                page.click("#answers [aria-pressed=false]")
+                page.wait_for_selector("#answers [aria-pressed=true]")
+                self.assertFalse(page.is_visible("#reader"))
+                page.click("#back-to-questions")
+                page.wait_for_selector("#list")
+                self.assertEqual(page.input_value("#search"), "测试文字")
                 credentials.assert_not_called()
             browser.close()

@@ -15,6 +15,12 @@ applyTheme()
 createRoot(document.getElementById('root')!).render(
   <>
     <ReaderApp />
-    <ToastProvider position="bottom-center" theme="system" />
+    <ToastProvider
+      position="bottom-center"
+      theme="system"
+      offset={84}
+      mobileOffset={68}
+      duration={2200}
+    />
   </>
 )
