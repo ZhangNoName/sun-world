@@ -2,6 +2,12 @@
 
 ## 当前工作
 
+2026-12-17，在仓库内新增[知乎 CLI 本地试用工具](../tools/zhihu.md)，保留现有官方 CLI 适配器。仅同步代码和文档，未部署。
+
+- `package.json` 增加 `zhihu` 和 `test:zhihu`。`tools/zhihu.py` 接入上游命令，`tools/zhihu_auth.py` 在本机窗口导入 Cookie，在线校验成功后才替换仓库外的明文文件。`tools/zhihu_question.py` 在线读回答时默认使用已导入的 Cookie，可用 `--auth browser` 切换到专用浏览器。读取离线 HTML 时无需凭据。
+- 本地实测 `corepack pnpm -s zhihu doctor --json` 返回 valid，`corepack pnpm -s zhihu question 2116234623311206103 --limit 10 --json` 识别到登录，页面当时显示 579 条回答，前 10 条链接唯一、正文非空。设置 `ZHIHU_TEST_EDGE=1` 后运行 `corepack pnpm -s test:zhihu`，18 项通过。Ruff 和格式检查通过。
+- 上线前需实现[凭据管理界面](architecture/model-catalog-and-integrations.md#zhihu-cookie-management-before-a-hosted-rollout)，不得部署本机 Cookie 或浏览器配置。[试验稿与配图](blog/2026-12-16-zhihu-cli.md)分类「后端」，标签「Agent、Test」，未发布。
+
 2026-12-17，`main` 本地完成第九、十轮[后台定时告警和管理员处置](../apps/api/README.md#后台定时告警)。本次仅同步 GitHub，跳过旧 Docker 发布流程，未部署，告警默认关闭。
 
 - `apps/api/src/core/alert_{window,monitor}.py`、`app_instance.py` 和管理接口接入单进程定时采样、状态持久化、过期与恢复。同步共享契约及 Linux VM 源清单。总览与指标页共用 `apps/web/src/modules/admin/ui/PeriodicAlerts.tsx`。第十轮通过 `useAlertActions.ts`、`AlertActions.tsx` 和 `PUT /admin/alerts/actions` 接入确认、限时静默、提前解除及最近 50 次操作审计。上线前核对单进程和私有状态路径。下一步可做独立站外探活，多进程汇总和外部通知待做。

@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="458" viewBox="0 0 640 458" role="img" aria-labelledby="label">
+  <title id="label">知乎命令行的两条读取路径</title>
+  <rect width="640" height="458" rx="22" fill="#f3f6fa"/>
+  <g fill="#17263b" font-family="system-ui, Microsoft YaHei, sans-serif" font-size="24" text-anchor="middle">
+    <text x="320" y="53" font-weight="bold">同一个命令入口，两种数据来源</text>
+    <path d="M166 128v204M474 128v204" stroke="#9cb0c5" stroke-width="4"/>
+    <rect x="27" y="83" width="278" height="67" rx="13" fill="#17487a"/>
+    <rect x="335" y="83" width="278" height="67" rx="13" fill="#00685d"/>
+    <g fill="white" font-family="monospace" font-size="23">
+      <text x="166" y="125">search / answer</text>
+      <text x="474" y="125">question</text>
+    </g>
+    <rect x="27" y="183" width="278" height="104" rx="13" fill="#dceafb"/>
+    <rect x="335" y="183" width="278" height="104" rx="13" fill="#d6eee7"/>
+    <text x="166" y="225">调用上游 MCP</text>
+    <text x="166" y="261">由上游检查登录</text>
+    <text x="474" y="225">读取回答卡片</text>
+    <text x="474" y="261">专用配置或 Cookie</text>
+    <rect x="27" y="320" width="586" height="71" rx="13" fill="#17263b"/>
+    <text x="320" y="365" fill="white">返回结果或说明失败原因</text>
+    <text x="320" y="428" font-size="21">默认复用本机凭据，两条路径仍需各自验证</text>
+  </g>
+</svg>

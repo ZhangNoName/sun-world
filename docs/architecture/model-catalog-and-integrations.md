@@ -15,6 +15,26 @@ CLI on the caller's machine. The integrations API exposes a read-only catalog
 of capabilities. The AI chat API can also run the server-installed 观象 engine
 for explicit `/观象` commands. [观象接入说明](metaphysics-integration.md)
 
+## Zhihu Cookie management before a hosted rollout
+
+The [local Zhihu experiment](../../tools/zhihu.md) is separate from the official
+CLI adapter. The following is a deployment requirement, not a live capability.
+
+- Manage hosted Zhihu sessions through an authenticated management screen.
+  Authorized operators must be able to import, validate, replace, disable and
+  remove credentials without editing files on the server or redeploying.
+- Show an account label, status and last check time. Distinguish a rejected
+  login from a temporary network error or a request for manual verification.
+  Validate a replacement before switching over. A failed check must preserve
+  the previous credential. Disabling or removing a credential stops future use.
+- Scope access by account and role. Accept secrets over HTTPS using a masked
+  input. Store them encrypted on the server, expose only a reference to jobs,
+  and never return stored values to the browser. Exclude secrets from logs,
+  analytics, prompts and public manifests. Audit who changed what and when.
+- Do not deploy a developer's local Cookie file or browser profile. The public
+  integration catalog stays read-only. Hosted execution needs a separate
+  reviewed integration before activation.
+
 ## Model Catalog
 
 `ai_provider_catalog` remains the source of truth for managed models. A record
