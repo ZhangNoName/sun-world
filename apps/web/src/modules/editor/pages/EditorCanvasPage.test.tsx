@@ -302,7 +302,8 @@ it('protects unblurred input on reload, shortcut save and browser back', async (
   fireEvent.keyDown(width(), { key: 's', ctrlKey: true })
   await screen.findByText('已保存')
   expect(await savedWidths()).toEqual([217, 100])
-  expect(canUnload()).toBe(true)
+  // The saved label commits before the effect removes the unload listener.
+  await waitFor(() => expect(canUnload()).toBe(true))
   width().focus()
   fireEvent.change(width(), { target: { value: '230' } })
   await act(async () => {

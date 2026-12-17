@@ -50,6 +50,7 @@ DELETE /admin/ai/providers/{provider_id}
 GET /admin/metrics
 GET /admin/telemetry
 GET /admin/alerts
+PUT /admin/alerts/actions
 GET /admin/metrics/history
 GET /admin/logs
 GET /admin/ai/metrics

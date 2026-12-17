@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 from math import ceil
 from threading import Lock
 
+from src.core.alert_window import alert_collector
 from src.core.metrics_store import save_metrics_snapshot
 
 _MAX_ROUTE_KEYS = 200
@@ -87,6 +88,9 @@ class RequestMetricsCollector:
     def snapshot(self, *, persist: bool = True) -> dict:
         with self._lock:
             total_requests = self._total_requests
+            error_requests = self._error_requests
+            durations = list(self._duration_samples)
+            maximum = self._max_duration_ms
             avg_duration_ms = _average(self._total_duration_ms, total_requests)
             routes = [
                 {
@@ -121,12 +125,12 @@ class RequestMetricsCollector:
         snapshot = {
             "generated_at": datetime.now(timezone.utc),
             "total_requests": total_requests,
-            "error_requests": self._error_requests,
+            "error_requests": error_requests,
             "avg_duration_ms": _round_ms(avg_duration_ms),
-            "p50_duration_ms": _percentile_ms(list(self._duration_samples), 50),
-            "p95_duration_ms": _percentile_ms(list(self._duration_samples), 95),
-            "p99_duration_ms": _percentile_ms(list(self._duration_samples), 99),
-            "max_duration_ms": _round_ms(self._max_duration_ms),
+            "p50_duration_ms": _percentile_ms(durations, 50),
+            "p95_duration_ms": _percentile_ms(durations, 95),
+            "p99_duration_ms": _percentile_ms(durations, 99),
+            "max_duration_ms": _round_ms(maximum),
             "routes": routes,
             "statuses": statuses,
         }
@@ -151,6 +155,10 @@ def record_request_metric(
         status_code=status_code,
         duration_ms=duration_ms,
     )
+
+    # Reading the dashboard must not resolve an incident by itself.
+    if not route.startswith("/admin/"):
+        alert_collector.request(status_code, duration_ms)
 
 
 def get_request_metrics_snapshot(*, persist: bool = True) -> dict:

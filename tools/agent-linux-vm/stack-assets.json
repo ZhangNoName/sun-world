@@ -3,7 +3,7 @@
   "architecture": "arm64",
   "gateway_assets_sha256": "59acec17334c10c23732f2fa15f7b3f61b85d5302315632669e0d3ffe0aca529",
   "python_contract_sha256": "b37945871e50ef3c49b7623fc7e365d839e0423974518bb99490a47fafb83d41",
-  "sources_contract_sha256": "45a356cf736503b1200c09844341f48c5613667805907d8e866caa8ee32f147f",
+  "sources_contract_sha256": "41ad47180d0fa4a708faf0ad841345b2c0194bb715aceaa2739782bbd5ac2b47",
   "assets": [
     {
       "filename": "mysql.tar.xz",

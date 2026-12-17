@@ -2,6 +2,13 @@
 
 ## 当前工作
 
+2026-12-17，`main` 本地完成第九、十轮[后台定时告警和管理员处置](../apps/api/README.md#后台定时告警)。本次仅同步 GitHub，跳过旧 Docker 发布流程，未部署，告警默认关闭。
+
+- `apps/api/src/core/alert_{window,monitor}.py`、`app_instance.py` 和管理接口接入单进程定时采样、状态持久化、过期与恢复。同步共享契约及 Linux VM 源清单。总览与指标页共用 `apps/web/src/modules/admin/ui/PeriodicAlerts.tsx`。第十轮通过 `useAlertActions.ts`、`AlertActions.tsx` 和 `PUT /admin/alerts/actions` 接入确认、限时静默、提前解除及最近 50 次操作审计。上线前核对单进程和私有状态路径。下一步可做独立站外探活，多进程汇总和外部通知待做。
+- `corepack pnpm check:api` 1,200 项、`corepack pnpm check:web` 593 项及构建、备案、分包、体积通过。首次 Web 检查中画布保存后离页监听清理断言失败，单测复跑 15 项通过，改为等待 React 清理后全量通过。另通过 `corepack pnpm format:check`、`node scripts/check-web-ui-library.mjs`、`git diff --check`。本地 Chrome 用模拟管理员和合成采样结果核验 320、390、1440 像素下两页布局及键盘展开恢复记录。
+- 第十轮复验 `corepack pnpm check:api` 1,207 项、`corepack pnpm check:web` 599 项、`corepack pnpm test:contracts` 6 项，以及格式、UI 和空白检查通过。新增管理员接口后同步两处守卫数量断言到 58。首次 Web 检查中图片上传预览释放断言早于 Effect 清理，改为等待后全量通过。Chrome 三种宽度、两个页面通过本机 FastAPI TestClient 和模拟管理员验收确认、静默 1 小时、解除、审计读回与旧版本 409 自动刷新，未访问生产。
+- [告警采样设计稿](blog/2026-12-16-alert-sampling.md)分类「后端」，标签「运行监控、告警、FastAPI」。以时间和样本数对照表说明过期条件，第四节用并发案例解释旧版本冲突，截图不能证明并发写入顺序，未另配图。已检查桌面、手机、四节定位及离线预览，未发布。
+
 2026-12-16，`main` 将「问问博客」改为首页、文章详情和普通 AI 页右下角的悬浮入口。见 `apps/web/src/modules/ai/BlogQaWidget.tsx`、`components/BlogQaPanel.tsx` 与 `layout/layout.tsx`。旧链接直接展开，首次展开才加载问答，同页收起保留输入。右上角可放大居中或还原到右下角，复用同一个问答面板。修正 `service/http.ts` 对已取消请求的网络错误误报。未改变后端或问答权限。
 
 - `corepack pnpm check:web`（Web 587 项）、`corepack pnpm format:check`、`node scripts/check-web-ui-library.mjs` 和图标检查、测试、构建均通过。Chrome 已验证桌面和手机、明暗主题、键盘收起、登录链接和移动导航间距。放大功能另通过 20 项面板测试、类型检查和 Chrome 三种视口的居中、还原与输入保留检查。未实测登录后的模型请求，后续可用获准账号复验回答和来源。

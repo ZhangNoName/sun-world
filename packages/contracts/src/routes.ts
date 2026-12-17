@@ -56,6 +56,7 @@ export const API_ROUTES = {
     metricsHistory: '/admin/metrics/history',
     telemetry: '/admin/telemetry',
     alerts: '/admin/alerts',
+    alertActions: '/admin/alerts/actions',
     logs: '/admin/logs',
     comments: '/admin/comments',
     pendingComments: '/admin/comments/summary',
@@ -157,6 +158,7 @@ export const API_ROUTE_GROUPS = {
     API_ROUTES.admin.metricsHistory,
     API_ROUTES.admin.telemetry,
     API_ROUTES.admin.alerts,
+    API_ROUTES.admin.alertActions,
     API_ROUTES.admin.logs,
     API_ROUTES.admin.comments,
     API_ROUTES.admin.pendingComments,
@@ -364,6 +366,7 @@ export const API_ROUTE_METHODS = {
     path: API_ROUTES.admin.alerts,
     method: 'GET',
   },
+  'admin.alertActions': { path: API_ROUTES.admin.alertActions, method: 'PUT' },
   'admin.logs': {
     path: API_ROUTES.admin.logs,
     method: 'GET',

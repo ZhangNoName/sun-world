@@ -5,6 +5,7 @@ import yaml
 from fastapi import FastAPI
 from contextlib import asynccontextmanager
 from loguru import logger
+from src.core.alert_monitor import periodic_alerts
 from src.core.audit_log import audit_log
 from src.core.csrf import CookieCsrfMiddleware
 from src.core.logging import configure_logging
@@ -445,8 +446,12 @@ async def lifespan(app: Application):
     try:
         await app.init(env)
         logger.debug('start up event')
-        async with publication_scheduler(app):
-            yield
+        async with publication_scheduler(app), periodic_alerts() as monitor:
+            app.alert_monitor = monitor
+            try:
+                yield
+            finally:
+                app.alert_monitor = None
     finally:
         try:
             await app.shut_down()

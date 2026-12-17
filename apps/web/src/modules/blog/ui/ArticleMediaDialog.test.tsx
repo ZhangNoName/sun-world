@@ -140,7 +140,9 @@ it('keeps the file and description through retries and inserts the uploaded stab
   click('重试上传')
   await screen.findByText('已上传到「我的图片」。')
   expect(upload).toHaveBeenLastCalledWith(file, expect.any(AbortSignal))
-  expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:preview')
+  await waitFor(() =>
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:preview')
+  )
   expect(preview()).toHaveAttribute('src', '/preview' + src)
   expect(button('插入图片')).toBeDisabled()
   fireEvent.error(preview())

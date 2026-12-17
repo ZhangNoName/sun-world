@@ -158,7 +158,7 @@ function ThresholdPanel() {
       source={source}
       sampledAt={data?.generated_at}
     >
-      {data && <ThresholdReadings snapshot={data} />}
+      {data && <ThresholdReadings source={source} snapshot={data} />}
       <Link to="/manage/metrics">{text.details}</Link>
     </OverviewPanel>
   )

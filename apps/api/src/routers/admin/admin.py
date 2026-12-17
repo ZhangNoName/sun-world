@@ -4,13 +4,15 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 
 from app_instance import app
 from src.core.admin_alerts import get_admin_alerts_snapshot
+from src.core.alert_monitor import AlertConflict, AlertUnavailable
+from src.core.request_context import get_request_id
 from src.modules.blog.public import InvalidPublicationCursor, recent_publications
 from src.type.blog_type import RecentPublications
 from src.modules.ai.public import (
     AiRunMetricsSnapshot, AiRunOutcomes, get_ai_run_metrics_snapshot,
     AiDomainError, AiProviderCatalog, AiProviderCatalogInput, AiService,
 )
-from src.core.audit_log import get_audit_log_snapshot
+from src.core.audit_log import audit_log, get_audit_log_snapshot
 from src.core.metrics import get_request_metrics_snapshot
 from src.core.metrics_history import get_metrics_history_snapshot
 from src.core.response import ApiResponse, ok
@@ -18,6 +20,8 @@ from src.core.rum_metrics import get_rum_metrics_snapshot
 from src.routers.auth.auth import require_admin
 from src.type.admin_type import (
     AdminLogSnapshot,
+    AlertAction,
+    AlertActionRecord,
     AdminAlertsSnapshot,
     MetricsHistorySnapshot,
     RequestMetricsSnapshot,
@@ -137,10 +141,35 @@ async def get_admin_alerts(
 ):
     """Return active local request/RUM alert thresholds."""
     response.headers["Cache-Control"] = "private, no-store"
-    return ok(
-        data=AdminAlertsSnapshot.model_validate(get_admin_alerts_snapshot()),
-        msg="ok",
-    )
+    snapshot = get_admin_alerts_snapshot()
+    monitor = getattr(app, "alert_monitor", None)
+    if monitor is not None:
+        snapshot["monitor"] = monitor.snapshot(snapshot["generated_at"])
+    return ok(data=AdminAlertsSnapshot.model_validate(snapshot), msg="ok")
+
+
+@router.put("/alerts/actions", response_model=ApiResponse[AlertActionRecord])
+def update_admin_alert(
+    body: AlertAction,
+    response: Response,
+    user=Depends(require_admin),
+):
+    """Apply one version-checked action and persist its audit record with the incident."""
+    response.headers["Cache-Control"] = "private, no-store"
+    actor = user.get("id") if isinstance(user, dict) else getattr(user, "id", None)
+    if type(actor) is not int or actor < 1:
+        raise HTTPException(403, "需要管理员身份")
+    monitor = getattr(app, "alert_monitor", None)
+    if monitor is None:
+        raise HTTPException(503, "未启用定时告警")
+    try:
+        record = monitor.act(body, str(actor))
+    except AlertConflict:
+        raise HTTPException(409, "告警已变化或过期，请刷新") from None
+    except AlertUnavailable:
+        raise HTTPException(503, "告警状态暂不可用，请刷新") from None
+    audit_log.record("alert_" + record.action, request_id=get_request_id())
+    return ok(data=record)
 
 
 @router.get("/metrics/history", response_model=ApiResponse[MetricsHistorySnapshot])

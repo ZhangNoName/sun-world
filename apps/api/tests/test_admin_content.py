@@ -80,6 +80,20 @@ class AdminContentTests(unittest.TestCase):
         self.assertEqual([r['id'] for r in last['items']], [1])
         self.assertIsNone(last['next_cursor'])
 
+    def test_alert_monitor_is_admin_only_and_reads_do_not_advance_sampling(self):
+        from src.core.alert_monitor import AlertMonitor
+        monitor = AlertMonitor(Path("unused"))
+        with patch.object(admin.app, "alert_monitor", monitor, create=True):
+            self.user["roles"] = []
+            self.assertEqual(self.client.get("/admin/alerts").status_code, 403)
+            self.user["roles"] = [{"code": "admin"}]
+            for _ in range(2):
+                response = self.client.get("/admin/alerts")
+                self.assertIn("no-store", response.headers["cache-control"])
+                self.assertEqual(response.json()["data"]["monitor"]["status"], "waiting")
+                self.assertIsNone(monitor.state.sampled_at)
+        self.assertIsNone(self.client.get("/admin/alerts").json()["data"].get("monitor"))
+
     def test_process_thresholds_report_observations_even_with_no_alerts(self):
         empty = build_admin_alerts_snapshot(request_snapshot=None, rum_snapshot=None)
         self.assertEqual((empty['request_samples'], empty['vital_samples']), (0, 0))

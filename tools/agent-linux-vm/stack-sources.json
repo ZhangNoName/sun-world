@@ -26,6 +26,8 @@
     "apps/api/src/controller/user_manage.py",
     "apps/api/src/core/__init__.py",
     "apps/api/src/core/admin_alerts.py",
+    "apps/api/src/core/alert_monitor.py",
+    "apps/api/src/core/alert_window.py",
     "apps/api/src/core/audit_log.py",
     "apps/api/src/core/auth/__init__.py",
     "apps/api/src/core/auth/admin_audit.py",

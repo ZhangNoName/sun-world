@@ -509,8 +509,8 @@ const manageCopies: Record<ManageLocale, ManageCopy> = {
           ? `${label}刷新失败，当前显示上次成功加载的数据。`
           : `${label}加载失败。`,
       retry: (label) => `重试加载${label}`,
-      activeAlerts: '活动告警',
-      noActiveAlerts: '暂无活动告警。',
+      activeAlerts: '进程阈值与定时告警',
+      noActiveAlerts: '当前进程未触发阈值。',
       statusCodes: '状态码',
       noStatusData: '暂无状态数据。',
       requests: '请求',
@@ -541,7 +541,7 @@ const manageCopies: Record<ManageLocale, ManageCopy> = {
       rejectedByContract: '被契约拒绝',
       browserErrors: '浏览器错误',
       browserErrorsCaption: '全局、Promise 与 API 错误',
-      alerts: '活动告警',
+      alerts: '进程阈值命中',
       severitySummary: (critical, warning) =>
         `${critical} 严重 / ${warning} 警告`,
       requestHistory: '请求历史',
@@ -894,8 +894,8 @@ const manageCopies: Record<ManageLocale, ManageCopy> = {
           ? `Could not refresh ${label}. Showing the last successful snapshot.`
           : `Could not load ${label}.`,
       retry: (label) => `Retry loading ${label}`,
-      activeAlerts: 'Active alerts',
-      noActiveAlerts: 'No active alerts.',
+      activeAlerts: 'Process thresholds and periodic alerts',
+      noActiveAlerts: 'No process thresholds exceeded.',
       statusCodes: 'Status codes',
       noStatusData: 'No status data.',
       requests: 'requests',
@@ -926,7 +926,7 @@ const manageCopies: Record<ManageLocale, ManageCopy> = {
       rejectedByContract: 'rejected by contract',
       browserErrors: 'Browser errors',
       browserErrorsCaption: 'Global, Promise, and API errors',
-      alerts: 'Active alerts',
+      alerts: 'Process threshold breaches',
       severitySummary: (critical, warning) =>
         `${critical} critical / ${warning} warning`,
       requestHistory: 'Request history',

@@ -164,7 +164,7 @@ class ProjectionTests(unittest.TestCase):
         result = subprocess.run([sys.executable, 'scripts/check-admin-policy.py'], cwd=root,
                                 timeout=20, capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn('57 guarded', result.stdout)
+        self.assertIn('58 guarded', result.stdout)
 
 
 if __name__ == '__main__':

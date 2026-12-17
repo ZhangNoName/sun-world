@@ -4,11 +4,12 @@ from __future__ import annotations
 
 from collections import Counter, deque
 from datetime import datetime, timezone
-from math import ceil
+from math import ceil, isfinite
 from threading import Lock
 from typing import Any
 from urllib.parse import urlsplit
 
+from src.core.alert_window import alert_collector
 from src.core.metrics_store import save_metrics_snapshot
 
 
@@ -130,6 +131,7 @@ class RumMetricsCollector:
         rating_key = WEB_VITAL_RATINGS.get(rating)
         if rating_key:
             values[rating_key] += 1
+            alert_collector.vital(metric, rating)
 
 
 rum_metrics = RumMetricsCollector()
@@ -157,7 +159,7 @@ def _clean_number(value: Any) -> float | None:
         number = float(value)
     except (TypeError, ValueError):
         return None
-    if number < 0:
+    if not isfinite(number) or number < 0:
         return None
     return number
 

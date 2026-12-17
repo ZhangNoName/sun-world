@@ -278,7 +278,7 @@ class RecentPolicyInventoryTests(unittest.TestCase):
             cwd=ROOT, capture_output=True, text=True, timeout=30,
         )
         self.assertEqual(completed.returncode, 0)
-        self.assertIn('57 guarded HTTP operations and 9 recent-authentication writes', completed.stdout)
+        self.assertIn('58 guarded HTTP operations and 9 recent-authentication writes', completed.stdout)
         self.assertIs(sys.modules.get('app_instance'), original_app_module)
 
     def test_recent_inventory_rejects_missing_extra_duplicate_and_dynamic_shadow(self):

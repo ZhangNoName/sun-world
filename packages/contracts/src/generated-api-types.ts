@@ -97,6 +97,26 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/admin/alerts/actions': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    /**
+     * Update Admin Alert
+     * @description Apply one version-checked action and persist its audit record with the incident.
+     */
+    put: operations['update_admin_alert_admin_alerts_actions_put']
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/admin/comments': {
     parameters: {
       query?: never
@@ -1805,6 +1825,8 @@ export interface components {
        * @description Snapshot generation time.
        */
       generated_at: string
+      /** @description Absent or null when periodic sampling is disabled. */
+      monitor?: components['schemas']['AlertMonitorSnapshot'] | null
       /**
        * Request Samples
        * @description Requests for this process since start. Latency uses at most 200.
@@ -2626,6 +2648,138 @@ export interface components {
        */
       type: 'text'
     }
+    /** AlertAction */
+    AlertAction: {
+      /**
+       * Action
+       * @enum {string}
+       */
+      action: 'acknowledge' | 'silence' | 'unsilence'
+      /** Expected Version */
+      expected_version: string
+      /** Key */
+      key: string
+      /** Minutes */
+      minutes?: (15 | 60 | 240) | null
+    }
+    /** AlertActionRecord */
+    AlertActionRecord: {
+      /**
+       * Acted At
+       * Format: date-time
+       */
+      acted_at: string
+      /**
+       * Action
+       * @enum {string}
+       */
+      action: 'acknowledge' | 'silence' | 'unsilence'
+      /** Actor Id */
+      actor_id: string
+      /** Id */
+      id: string
+      /** Key */
+      key: string
+      /** Label */
+      label: string
+      /**
+       * Opened At
+       * Format: date-time
+       */
+      opened_at: string
+      /** Silenced Until */
+      silenced_until?: string | null
+    }
+    /** AlertIncident */
+    AlertIncident: {
+      /** Acknowledged At */
+      acknowledged_at?: string | null
+      /**
+       * Actual
+       * @description Observed metric value.
+       */
+      actual: number
+      /**
+       * Key
+       * @description Stable alert key for client-side grouping.
+       */
+      key: string
+      /**
+       * Label
+       * @description Human-readable alert label.
+       */
+      label: string
+      /**
+       * Last Hit At
+       * Format: date-time
+       */
+      last_hit_at: string
+      /**
+       * Opened At
+       * Format: date-time
+       */
+      opened_at: string
+      /** Recovered At */
+      recovered_at?: string | null
+      /**
+       * Samples
+       * @description Observations in the last breaching window.
+       */
+      samples: number
+      /**
+       * Severity
+       * @description Alert severity.
+       * @enum {string}
+       */
+      severity: 'warning' | 'critical'
+      /** Silenced Until */
+      silenced_until?: string | null
+      /**
+       * Stale
+       * @default false
+       */
+      stale: boolean
+      /**
+       * Threshold
+       * @description Threshold that triggered the alert.
+       */
+      threshold: number
+      /**
+       * Unit
+       * @description Metric unit, for example ratio or ms.
+       */
+      unit: string
+      /** Version */
+      version?: string
+    }
+    /** AlertMonitorSnapshot */
+    AlertMonitorSnapshot: {
+      /** Actions */
+      actions?: components['schemas']['AlertActionRecord'][]
+      /**
+       * Evaluated
+       * @description Metrics with enough samples in the latest window.
+       */
+      evaluated: number
+      /**
+       * Incidents
+       * @description Most recent incident per metric, including recoveries.
+       */
+      incidents: components['schemas']['AlertIncident'][]
+      /** Interval Seconds */
+      interval_seconds: number
+      /** Min Samples */
+      min_samples: number
+      /** Sampled At */
+      sampled_at?: string | null
+      /** Stale Seconds */
+      stale_seconds: number
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: 'waiting' | 'running' | 'unavailable' | 'stale'
+    }
     /** ApiResponse[AccountConnections] */
     ApiResponse_AccountConnections_: {
       /** Code */
@@ -2751,6 +2905,14 @@ export interface components {
       /** Code */
       code: number | string
       data?: components['schemas']['AiSkill'] | null
+      /** Msg */
+      msg: string
+    }
+    /** ApiResponse[AlertActionRecord] */
+    ApiResponse_AlertActionRecord_: {
+      /** Code */
+      code: number | string
+      data?: components['schemas']['AlertActionRecord'] | null
       /** Msg */
       msg: string
     }
@@ -5026,6 +5188,39 @@ export interface operations {
         }
         content: {
           'application/json': components['schemas']['ApiResponse_AdminAlertsSnapshot_']
+        }
+      }
+    }
+  }
+  update_admin_alert_admin_alerts_actions_put: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['AlertAction']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ApiResponse_AlertActionRecord_']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
         }
       }
     }

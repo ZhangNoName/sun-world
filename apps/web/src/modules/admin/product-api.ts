@@ -55,3 +55,11 @@ export function fetchAiRunOutcomes(
     config: { signal, suppressErrorToast: true },
   })
 }
+
+export type AlertAction = components['schemas']['AlertAction']
+
+export function updateAdminAlert(command: AlertAction, signal: AbortSignal) {
+  return apiPut(API_ROUTES.admin.alertActions, command, {
+    config: { signal, suppressErrorToast: true },
+  })
+}

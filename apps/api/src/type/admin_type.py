@@ -1,7 +1,8 @@
 from datetime import datetime
 from typing import Any, Literal
+from uuid import uuid4
 
-from pydantic import BaseModel, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
 
 
 class RouteMetric(BaseModel):
@@ -43,7 +44,58 @@ class MetricAlert(BaseModel):
     unit: str = Field(description="Metric unit, for example ratio or ms.")
 
 
+AlertOperation = Literal["acknowledge", "silence", "unsilence"]
+
+
+class AlertAction(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    key: str = Field(pattern=r"^[a-zA-Z0-9_]{1,64}$")
+    expected_version: str = Field(pattern=r"^[0-9a-f]{32}$")
+    action: AlertOperation
+    minutes: Literal[15, 60, 240] | None = None
+
+    @model_validator(mode="after")
+    def validate_duration(self):
+        if (self.action == "silence") != (self.minutes is not None):
+            raise ValueError("Only silence requires a duration")
+        return self
+
+
+class AlertActionRecord(BaseModel):
+    id: str
+    key: str
+    label: str
+    opened_at: AwareDatetime
+    action: AlertOperation
+    actor_id: str = Field(pattern=r"^[1-9][0-9]{0,18}$")
+    acted_at: AwareDatetime
+    silenced_until: AwareDatetime | None = None
+
+
+class AlertIncident(MetricAlert):
+    version: str = Field(default_factory=lambda: uuid4().hex, pattern=r"^[0-9a-f]{32}$")
+    acknowledged_at: AwareDatetime | None = None
+    silenced_until: AwareDatetime | None = None
+    opened_at: AwareDatetime
+    last_hit_at: AwareDatetime
+    samples: int = Field(ge=1, description="Observations in the last breaching window.")
+    recovered_at: AwareDatetime | None = None
+    stale: bool = False
+
+
+class AlertMonitorSnapshot(BaseModel):
+    status: Literal["waiting", "running", "unavailable", "stale"]
+    sampled_at: AwareDatetime | None = None
+    interval_seconds: int = Field(ge=1)
+    stale_seconds: int = Field(ge=1)
+    min_samples: int = Field(ge=1)
+    evaluated: int = Field(ge=0, description="Metrics with enough samples in the latest window.")
+    actions: list[AlertActionRecord] = Field(default_factory=list, max_length=50)
+    incidents: list[AlertIncident] = Field(description="Most recent incident per metric, including recoveries.")
+
+
 class AdminAlertsSnapshot(BaseModel):
+    monitor: AlertMonitorSnapshot | None = Field(default=None, description="Absent or null when periodic sampling is disabled.")
     generated_at: datetime = Field(description="Snapshot generation time.")
     request_samples: int = Field(ge=0, description="Requests for this process since start. Latency uses at most 200.")
     vital_samples: int = Field(ge=0, description="Web Vital observations for this process since start.")

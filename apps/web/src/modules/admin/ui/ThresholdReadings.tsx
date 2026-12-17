@@ -1,24 +1,18 @@
-import { formatNumber } from '../composables/useAdminMetrics'
+import { useAlertActions } from '../composables/useAlertActions'
+import { formatNumber, type MetricSource } from '../composables/useAdminMetrics'
 import { useManageCopy, useManageLocale } from '../manageCopy'
-import type { AdminAlertsSnapshot, AdminMetricAlert } from '../types'
+import type { AdminAlertsSnapshot } from '../types'
+import { alertLabel, quantity } from './alert-format'
+import { PeriodicAlerts } from './PeriodicAlerts'
 
-function label(alert: AdminMetricAlert, zh: boolean) {
-  if (!zh) return alert.label
-  if (alert.key === 'request_error_rate') return '请求错误率'
-  if (alert.key === 'request_p95_latency_ms') return '请求耗时 p95'
-  const metric = alert.key.match(/^web_vital_(.+)_poor_rate$/)?.[1]
-  return metric ? metric.toUpperCase() + ' 表现较差占比' : alert.label
-}
-function quantity(value: number, unit: string) {
-  return unit === 'ratio'
-    ? formatNumber(value * 100) + '%'
-    : formatNumber(value) + ' ' + unit
-}
 export function ThresholdReadings({
   snapshot,
+  source,
 }: {
+  source?: MetricSource
   snapshot: AdminAlertsSnapshot
 }) {
+  const controls = useAlertActions(source)
   const copy = useManageCopy().metrics
   const zh = useManageLocale() === 'zh'
   const requests = snapshot.request_samples
@@ -55,7 +49,7 @@ export function ThresholdReadings({
                           ? '警告'
                           : 'Warning'}
                     </span>{' '}
-                    {label(alert, zh)}
+                    {alertLabel(alert, zh)}
                   </strong>
                   <span>
                     {quantity(alert.actual, alert.unit)} / {copy.threshold}{' '}
@@ -74,6 +68,16 @@ export function ThresholdReadings({
           ? '仅统计本进程。错误率自启动累计，p95 取最近 200 次请求。'
           : 'This process only. Error rate since start, p95 over its last 200 requests.'}
       </small>
+      {snapshot.monitor ? (
+        <PeriodicAlerts
+          key={snapshot.generated_at}
+          controls={controls}
+          monitor={snapshot.monitor}
+          generatedAt={snapshot.generated_at}
+        />
+      ) : (
+        <small>{zh ? '未启用定时采样。' : 'Periodic sampling is off.'}</small>
+      )}
     </div>
   )
 }

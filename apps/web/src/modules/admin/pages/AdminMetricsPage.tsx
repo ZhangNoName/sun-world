@@ -52,7 +52,10 @@ export function AdminMetricsPage() {
       {data.alerts.snapshot ? (
         <section className="admin-panel">
           <h2>{copy.metrics.activeAlerts}</h2>
-          <ThresholdReadings snapshot={data.alerts.snapshot} />
+          <ThresholdReadings
+            source={data.alerts}
+            snapshot={data.alerts.snapshot}
+          />
         </section>
       ) : null}
       <MetricsGroup

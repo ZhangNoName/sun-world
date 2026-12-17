@@ -366,3 +366,22 @@
 .overview-placeholder {
   min-height: 32rem;
 }
+
+.periodic-alerts {
+  border-top: 1px solid var(--border-lighter);
+  padding-top: var(--space-3);
+}
+.periodic-alerts li small {
+  flex-basis: 100%;
+}
+.incident-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  flex-basis: 100%;
+}
+.incident-history {
+  max-height: 20rem;
+  overflow-y: auto;
+}
