@@ -1,8 +1,9 @@
 import { Link } from 'react-router'
 import { buttonVariants } from '@sun-world/base-ui/button'
+import { ToolboxBackLink } from '@/components/ToolboxBackLink'
 import { useMetaphysicsAvailability } from '@/modules/ai/composables/useMetaphysicsAvailability'
 
-import './tools.css'
+import '@/modules/tools/toolbox.css'
 
 const examples = [
   [
@@ -23,9 +24,7 @@ export default function MetaphysicsPage() {
   return (
     <main className="tools-page tool-guide">
       <header>
-        <Link to="/tools" className={buttonVariants({ variant: 'link' })}>
-          返回工具箱
-        </Link>
+        <ToolboxBackLink />
         <h1 className="text-bold">命运 · 观象</h1>
         <p>用传统历法排八字、查黄历，或根据六爻记录查看卦象。</p>
       </header>

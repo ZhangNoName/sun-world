@@ -557,6 +557,27 @@ export const uiIcons = {
     viewBox: '0 0 24 24',
     nodes: [['path', { d: 'M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z' }]],
   },
+  languages: {
+    name: 'languages',
+    viewBox: '0 0 24 24',
+    nodes: [
+      [
+        'path',
+        { d: 'M2 5h12M8 2v3M12 5c-1 5-4.5 9-9 11M5 8c1.5 3 3 4.5 5.5 6' },
+      ],
+      ['path', { d: 'm12 21 5-12 5 12m-8.5-4h7' }],
+    ],
+  },
+  'log-in': {
+    name: 'log-in',
+    viewBox: '0 0 24 24',
+    nodes: [
+      [
+        'path',
+        { d: 'M14 3h5a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-5M3 12h12m-5-5 5 5-5 5' },
+      ],
+    ],
+  },
   user: {
     name: 'user',
     viewBox: '0 0 24 24',

@@ -1,14 +1,27 @@
-import { useNavigate } from 'react-router'
-import { Button } from '@sun-world/base-ui/button'
+import { useTranslation } from 'react-i18next'
+import { NavLink } from 'react-router'
+
+import { SunIcon } from '@sun-world/icons/react'
+import { SwButton } from '@sun-world/ui/sw-button'
+import { SwTooltip } from '@sun-world/ui/sw-tooltip'
+
 import { useAuthStore } from '@/store/auth'
 
 export function Avator() {
-  const navigate = useNavigate()
+  const { t } = useTranslation()
   const user = useAuthStore((state) => state.user)
+  const label = user ? t('navigation.account') : t('login.loginBtn')
   return (
-    <Button size="sm" onClick={() => navigate(user ? '/me' : '/login')}>
-      {user ? String((user as { name?: string }).name ?? '我的') : '登录'}
-    </Button>
+    <SwTooltip
+      side="bottom"
+      content={user?.name ? `${label} · ${user.name}` : label}
+    >
+      <SwButton asChild variant="ghost" size="icon">
+        <NavLink to={user ? '/me' : '/login'} aria-label={label}>
+          <SunIcon name={user ? 'user' : 'log-in'} />
+        </NavLink>
+      </SwButton>
+    </SwTooltip>
   )
 }
 

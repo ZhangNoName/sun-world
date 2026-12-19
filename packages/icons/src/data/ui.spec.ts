@@ -35,6 +35,8 @@ describe('ui icon data', () => {
         'map-pin',
         'badge-dollar-sign',
         'box',
+        'languages',
+        'log-in',
       ])
     )
     expect(Object.keys(uiIcons)).toEqual([...uiIconNames])

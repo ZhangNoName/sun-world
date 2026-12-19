@@ -148,6 +148,9 @@ export default defineConfig(({ mode }) => {
             if (id.includes('/node_modules/.pnpm/axios@')) {
               return 'vendor-http'
             }
+            if (id.includes('/node_modules/@radix-ui/react-dropdown-menu/')) {
+              return 'vendor-dropdown'
+            }
           },
         },
       },

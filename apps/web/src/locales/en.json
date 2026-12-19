@@ -26,6 +26,13 @@
   },
 
   "navigation": {
+    "shortcuts": "Shortcuts",
+    "more": "More",
+    "chat": "AI chat",
+    "write": "Write an article",
+    "switchLanguage": "Switch to Chinese",
+    "switchDark": "Switch to dark mode",
+    "switchLight": "Switch to light mode",
     "menu": "Navigation menu",
     "openMenu": "Open navigation menu",
     "mobile": "Mobile navigation",
@@ -35,6 +42,7 @@
     "canvas": "Canvas",
     "ai": "AI assistant",
     "tools": "Tools",
+    "backToTools": "Back to tools",
     "video": "Video",
     "account": "Account"
   },

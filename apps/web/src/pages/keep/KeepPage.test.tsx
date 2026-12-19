@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react'
+import { MemoryRouter } from 'react-router'
 import { downloadUrl } from '@/util/function'
 import KeepPage from './keep'
 
@@ -48,7 +49,7 @@ describe('TCX activity time', () => {
   })
 
   it('ends the default 30 minute activity at download time', async () => {
-    render(<KeepPage />)
+    render(<KeepPage />, { wrapper: MemoryRouter })
     generate()
     expect(downloadUrl).toHaveBeenCalledWith('blob:track', 'indoor_running.tcx')
     expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:track')
@@ -60,7 +61,7 @@ describe('TCX activity time', () => {
   })
 
   it('rejects future times then uses the chosen local time and duration', async () => {
-    render(<KeepPage />)
+    render(<KeepPage />, { wrapper: MemoryRouter })
     const endTime = screen.getByLabelText('活动结束时间')
     fireEvent.change(endTime, { target: { value: '2027-01-01T12:00' } })
     generate()

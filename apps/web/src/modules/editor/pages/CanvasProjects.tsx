@@ -18,6 +18,7 @@ import {
 } from '@sun-world/ui/sw-dropdown-menu'
 
 import { ThemeSwitch } from '@/components/ThemeSwitch'
+import { ToolboxBackLink } from '@/components/ToolboxBackLink'
 import { ProjectDialog, type ProjectAction } from '../ui/ProjectDialog'
 
 const date = new Intl.DateTimeFormat('zh-CN', {
@@ -102,6 +103,7 @@ export function CanvasProjects() {
         <ThemeSwitch />
       </header>
       <section aria-label="本机项目">
+        <ToolboxBackLink />
         <div className="project-heading">
           <h1>画布项目</h1>
           <Button

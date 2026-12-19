@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 
+import '@/i18n'
 import { ThemeProvider } from '@/shared/design/theme'
 import { ThemeSwitch } from './index'
 

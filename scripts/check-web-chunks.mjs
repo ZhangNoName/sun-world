@@ -6,7 +6,7 @@ const root = resolve(import.meta.dirname, '..')
 const assetsDir = join(root, 'apps/web/dist/assets')
 const failures = []
 const routeOnlyChunk =
-  /^(?:page-(?:game-tiles|tools|keep|login|register|me|qq-callback)|manage-shell|admin-charts|video-player|tile-export|md-editor-(?:preview|editor)|echarts|zrender|VideoPage|jszip\.min|ArticleEditorPage|ArticleWorkspace|AdminChartsPage|AigcPage|AdminMetricsPage|AdminLogsPage|BlogDetailPage|EditorCanvasPage|tools\.page|keep|login|register|me|qqCb)\./
+  /^(?:page-(?:game-tiles|tools|keep|login|register|me|qq-callback)|manage-shell|admin-charts|video-player|tile-export|md-editor-(?:preview|editor)|echarts|zrender|VideoPage|jszip\.min|ArticleEditorPage|ArticleWorkspace|AdminChartsPage|AigcPage|AdminMetricsPage|AdminLogsPage|BlogDetailPage|EditorCanvasPage|GameTilesPage|tools\.page|keep|login|register|me|qqCb)\./
 if (!existsSync(assetsDir))
   failures.push('apps/web/dist/assets is missing; build first')
 else {
@@ -50,6 +50,7 @@ else {
     ['AdminChartsPage', 'admin-charts'],
     ['echarts'],
     ['tools.page', 'page-tools'],
+    ['GameTilesPage', 'page-game-tiles'],
     ['keep', 'page-keep'],
     ['login', 'page-login'],
     ['register', 'page-register'],
@@ -73,10 +74,13 @@ else {
     )
 }
 
-const util = readFileSync(join(root, 'apps/web/src/util/function.ts'), 'utf8')
+const tileExport = readFileSync(
+  join(root, 'apps/web/src/modules/tools/tiles/tile-export.ts'),
+  'utf8'
+)
 if (
-  !util.includes("await import('jszip')") ||
-  /^import\s+.*['"]jszip['"]/m.test(util)
+  !tileExport.includes("await import('jszip')") ||
+  /^import\s+.*['"]jszip['"]/m.test(tileExport)
 )
   failures.push('JSZip must remain dynamically imported inside export actions')
 const manage = readFileSync(

@@ -11,6 +11,7 @@ import { SunIcon, type SunIconProps } from '@sun-world/icons/react'
 import { DialogPanel } from '@sun-world/ui/compound-controls'
 import { SwButton as Button } from '@sun-world/ui/sw-button'
 
+import { ToolboxBackLink } from '@/components/ToolboxBackLink'
 import { useEditorCanvas } from '../hooks/useEditorCanvas'
 import { EditorCanvasLeft } from '../ui/EditorCanvasLeft'
 import { EditorCanvasRight } from '../ui/EditorCanvasRight'
@@ -57,6 +58,7 @@ export default EditorCanvasPage
 function Unavailable({ retry }: { retry?: () => void }) {
   return (
     <main className="grid h-dvh place-content-center gap-4 p-6">
+      <ToolboxBackLink />
       <h1>无法打开画布</h1>
       <p role="alert">
         {retry
@@ -141,8 +143,11 @@ function CanvasDocument({ id, retry }: { id: string; retry: () => void }) {
   return (
     <main className="canvas-page">
       <header className="canvas-header">
+        <ToolboxBackLink compact />
+        <span aria-hidden="true" className="text-muted-foreground">
+          /
+        </span>
         <Link to={projectListPath} aria-label="返回画布项目">
-          <SunIcon name="chevron-left" size="sm" />
           项目
         </Link>
         <h1 title={name || undefined}>{name || '读取中…'}</h1>

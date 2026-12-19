@@ -6,6 +6,7 @@ import { aiModule } from './ai'
 import { blogModule } from './blog'
 import { editorModule } from './editor'
 import { homeModule } from './home'
+import { toolsModule } from './tools'
 import type { AppModule, AppRouteObject, RouteMeta } from './types'
 import { videoModule } from './video'
 
@@ -17,6 +18,7 @@ export const appModules: AppModule[] = [
   accountModule,
   adminModule,
   videoModule,
+  toolsModule,
 ]
 
 const moduleById = new Map(appModules.map((module) => [module.id, module]))

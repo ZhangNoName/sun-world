@@ -218,6 +218,12 @@ span.tree-toggle {
   .project-heading button {
     min-height: 34px;
   }
+  .canvas-header button {
+    padding-inline: 5px;
+  }
+  .canvas-header a {
+    gap: 0;
+  }
   .canvas-header button[aria-label='另存为副本'] {
     min-width: 32px;
   }

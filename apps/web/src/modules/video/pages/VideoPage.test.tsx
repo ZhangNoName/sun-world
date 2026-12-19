@@ -77,6 +77,10 @@ describe('HLS playback', () => {
 
   it('loads the route address, keeps playing during edits and retries only the current source', () => {
     openPage()
+    expect(screen.getByRole('link', { name: '返回工具箱' })).toHaveAttribute(
+      'href',
+      '/tools'
+    )
     const input = screen.getByLabelText('HLS 视频地址')
     const submit = screen.getByRole('button', { name: '加载视频' })
     fireEvent.change(input, { target: { value: 'invalid' } })

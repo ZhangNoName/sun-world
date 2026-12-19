@@ -315,6 +315,18 @@ it('protects unblurred input on reload, shortcut save and browser back', async (
   expect(canUnload()).toBe(true)
 })
 
+it('guards unsaved edits when returning directly to the toolbox', async () => {
+  renderCanvas()
+  fireEvent.click(await screen.findByRole('button', { name: 'A' }))
+  setWidth('172')
+  const back = screen.getByRole('link', { name: '返回工具箱' })
+  expect(back).toHaveAttribute('href', '/tools')
+  fireEvent.click(back)
+  fireEvent.click(await screen.findByRole('button', { name: '继续编辑' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  expect(width()).toHaveValue(172)
+})
+
 it('stays on the document after failed save on departure and permits retry', async () => {
   renderCanvas()
   fireEvent.click(await screen.findByRole('button', { name: 'A' }))

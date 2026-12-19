@@ -67,12 +67,13 @@
 }
 .z-header nav {
   flex: 1;
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
   justify-content: flex-end;
   padding-right: 14px;
 }
-.z-header .brand,
-.z-header nav,
-.z-header nav a {
+.z-header .brand {
   display: flex;
   align-items: center;
   gap: 0.75rem;
@@ -81,6 +82,27 @@
 .z-header .brand img {
   width: 42px;
   height: 42px;
+}
+
+.z-header nav :is(a, button) {
+  width: 36px;
+  height: 36px;
+  cursor: pointer;
+}
+.z-header nav svg {
+  width: 19px;
+  height: 19px;
+}
+.z-header
+  nav
+  :is(a, button):is(
+    :hover,
+    :focus-visible,
+    [aria-current],
+    [aria-expanded='true']
+  ) {
+  background: var(--color-brand-bg);
+  color: var(--primary);
 }
 
 .header-clock {

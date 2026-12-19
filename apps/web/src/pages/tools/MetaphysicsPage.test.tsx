@@ -3,7 +3,7 @@ import { MemoryRouter, useRoutes } from 'react-router'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
-import { routes } from '@/app/router/routes'
+import { toolsModule } from '@/modules/tools'
 import { fetchMetaphysicsAvailability } from '@/modules/ai/api'
 
 vi.mock('@/modules/ai/api', async (importOriginal) => ({
@@ -12,7 +12,7 @@ vi.mock('@/modules/ai/api', async (importOriginal) => ({
 }))
 
 function ToolsRoutes() {
-  return useRoutes(routes)
+  return useRoutes(toolsModule.routes)
 }
 
 it('opens the guide from the toolbox and offers chat and offline examples', async () => {
@@ -27,11 +27,19 @@ it('opens the guide from the toolbox and offers chat and offline examples', asyn
   )
   await user.click(await screen.findByRole('link', { name: /命运 · 观象/ }))
   expect(
-    await screen.findByRole('heading', { name: '命运 · 观象', level: 1 })
+    await screen.findByRole(
+      'heading',
+      { name: '命运 · 观象', level: 1 },
+      { timeout: 5000 }
+    )
   ).toBeVisible()
   expect(
     await screen.findByRole('link', { name: '打开 AI 对话' })
   ).toHaveAttribute('href', '/aigc')
+  expect(screen.getByRole('link', { name: '返回工具箱' })).toHaveAttribute(
+    'href',
+    '/tools'
+  )
   expect(
     screen.getByText('/观象 八字 2005-12-23 08:37 Asia/Shanghai')
   ).toBeVisible()

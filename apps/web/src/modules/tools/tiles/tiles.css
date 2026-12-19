@@ -1,0 +1,197 @@
+.tiles-page {
+  width: min(100%, 78rem);
+  padding: var(--space-6) var(--container-inline-padding) var(--space-8);
+  margin-inline: auto;
+  font-size: var(--font-size-md);
+  color: var(--foreground);
+}
+.tiles-page :is(h1, h2, p) {
+  margin: 0;
+}
+.tiles-page :is(h1, h2) {
+  font-weight: 650;
+  color: var(--text-strong);
+}
+.tiles-page h1 {
+  font-size: var(--font-size-3xl);
+  margin-block: var(--space-1);
+}
+.tiles-page h2 {
+  font-size: var(--font-size-lg);
+}
+.tiles-page p {
+  color: var(--text-secondary);
+  line-height: 1.6;
+}
+.tiles-page [role='alert'] {
+  color: var(--destructive);
+}
+.tile-panels {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 23rem;
+  gap: var(--space-5);
+  margin-top: var(--space-5);
+}
+.tile-view,
+.tile-settings {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  min-width: 0;
+  box-shadow: var(--shadow-sm);
+}
+.tile-view {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.tile-bar,
+.tile-zoom,
+.tile-options {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+.tile-bar {
+  justify-content: space-between;
+  padding: var(--space-3) var(--space-4);
+  font-variant-numeric: tabular-nums;
+}
+.tile-bar > span {
+  font-size: var(--font-size-sm);
+  color: var(--text-secondary);
+}
+.tile-picker {
+  display: inline-flex;
+  gap: var(--space-2);
+  cursor: pointer;
+  align-items: center;
+  margin-left: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  height: 2rem;
+  padding-inline: var(--space-3);
+  position: relative;
+}
+.tile-picker:hover {
+  background: var(--accent);
+}
+.tile-picker-empty,
+.tile-picker-empty:hover {
+  background: var(--primary);
+  color: var(--primary-foreground);
+  border-color: transparent;
+}
+.tile-picker:focus-within {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.tile-stage {
+  display: flex;
+  flex: 1;
+  min-height: 18rem;
+  height: 0;
+  overflow: auto;
+  isolation: isolate;
+  padding: var(--space-4);
+  border-block: 1px solid var(--border);
+  background-color: color-mix(in srgb, var(--muted) 55%, var(--card));
+  background-image: radial-gradient(
+    color-mix(in srgb, var(--muted-foreground) 20%, transparent) 1px,
+    transparent 1px
+  );
+  background-size: 16px 16px;
+}
+.tile-stage > *,
+.tile-grid {
+  margin: auto;
+}
+.tile-empty {
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  gap: var(--space-3);
+}
+.tile-empty img {
+  width: min(100%, 15rem);
+  height: auto;
+  image-rendering: pixelated;
+  border-radius: var(--radius-md);
+  margin-bottom: var(--space-2);
+  box-shadow: var(--shadow-md);
+}
+.tile-empty p,
+.tile-settings p {
+  font-size: var(--font-size-sm);
+}
+.tile-grid {
+  display: grid;
+  flex: none;
+}
+.tile-grid .tile-cell {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  transition: none;
+  image-rendering: pixelated;
+  background-repeat: no-repeat;
+  cursor: crosshair;
+  box-shadow: none;
+}
+.tile-grid .tile-cell:is(:hover, :focus-visible, [aria-pressed='true']) {
+  z-index: 1;
+  outline: 2px solid var(--primary);
+  box-shadow: inset 0 0 0 1px var(--card);
+}
+.tile-settings {
+  display: grid;
+  align-content: start;
+  gap: var(--space-4);
+  padding: var(--space-5);
+}
+.tile-settings .tile-bar {
+  padding: 0;
+}
+.tile-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+.tile-fields .sun-ui-field {
+  display: grid;
+  gap: var(--space-2);
+}
+.tile-settings > h2 {
+  border-top: 1px solid var(--border);
+  padding-top: var(--space-4);
+}
+.tile-options {
+  gap: var(--space-4);
+}
+@media (max-width: 900px) {
+  .tile-panels {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-3);
+  }
+  .tiles-page {
+    padding-top: var(--space-4);
+  }
+  .tile-stage {
+    flex: none;
+    height: clamp(16rem, 40dvh, 25rem);
+    min-height: 0;
+  }
+  .tile-settings {
+    padding: var(--space-4);
+  }
+  .tile-bar {
+    padding: var(--space-2) var(--space-3);
+  }
+  .tile-empty img {
+    width: min(100%, 11rem);
+  }
+  .tile-empty {
+    gap: var(--space-2);
+  }
+}

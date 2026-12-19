@@ -89,6 +89,10 @@ it('rejects invalid names and opens the newly stored canvas on keyboard submissi
   const user = userEvent.setup()
   const repo = new LocalCanvasProjects()
   const router = openList()
+  expect(screen.getByRole('link', { name: '返回工具箱' })).toHaveAttribute(
+    'href',
+    '/tools'
+  )
   expect(openLink('默认画布')).toHaveAttribute('href', '/canvas')
   fireEvent.click(button('新建画布'))
   await screen.findByRole('dialog', { name: '新建画布' })

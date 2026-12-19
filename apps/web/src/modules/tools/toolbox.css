@@ -1,0 +1,171 @@
+@import './tiles/tiles.css';
+@import '../../pages/tools/tools.css';
+
+.toolbox {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  width: min(100%, 68rem);
+  margin: auto;
+  padding: clamp(1.25rem, 4vw, 3.5rem) var(--container-inline-padding);
+  gap: var(--space-4);
+}
+.toolbox h1,
+.toolbox h2,
+.toolbox p {
+  margin: 0;
+}
+.toolbox h1,
+.tool-feature {
+  grid-column: 1/-1;
+}
+.toolbox h1,
+.toolbox h2 {
+  color: var(--text-strong);
+  font-weight: 700;
+}
+.toolbox h1 {
+  font-size: var(--font-size-3xl);
+  margin-bottom: var(--space-2);
+}
+.toolbox p {
+  font-size: var(--font-size-md);
+  line-height: 1.7;
+  color: var(--text-secondary);
+  margin-top: var(--space-1);
+}
+.toolbox a {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  text-decoration: none;
+  color: var(--foreground);
+  box-shadow: var(--shadow-sm);
+  transition:
+    border-color var(--motion-duration-fast),
+    box-shadow var(--motion-duration-fast);
+}
+.toolbox a:is(:hover, :focus-visible) {
+  border-color: var(--primary);
+  box-shadow: var(--shadow-md);
+}
+.toolbox .tool-feature {
+  justify-content: space-between;
+  padding: clamp(1.5rem, 4vw, 3rem);
+  background: linear-gradient(
+    112deg,
+    var(--card) 22%,
+    var(--color-brand-bg) 64%,
+    var(--accent)
+  );
+}
+.tool-feature small {
+  display: inline-block;
+  border-radius: var(--radius-sm);
+  background: var(--color-brand-bg);
+  color: var(--primary);
+  font-weight: 600;
+  padding: var(--space-1) var(--space-2);
+  font-size: var(--font-size-sm);
+}
+.tool-feature h2 {
+  margin-top: var(--space-3);
+  font-size: var(--font-size-3xl);
+}
+.tool-feature p {
+  max-width: 22rem;
+  color: var(--foreground);
+}
+.tool-feature strong {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-5);
+  border-radius: var(--radius-md);
+  padding: var(--space-2) var(--space-4);
+  font-size: var(--font-size-md);
+  color: var(--primary-foreground);
+  background: var(--primary);
+}
+.tool-sample {
+  width: 46%;
+  flex: none;
+  aspect-ratio: 2;
+  border-radius: var(--radius-md);
+  background:
+    linear-gradient(to right, var(--card) 2px, transparent 2px) -1px 0 /
+      calc(100% / 6) 100%,
+    linear-gradient(var(--card) 2px, transparent 2px) 0 -1px / 100%
+      calc(100% / 3),
+    url('/map-tiles.png') center / cover;
+  image-rendering: pixelated;
+  box-shadow:
+    0 0 0 5px var(--card),
+    var(--shadow-lg);
+  transform: rotate(-3deg);
+}
+.tool-entry {
+  padding: var(--space-6);
+}
+.tool-entry h2 {
+  font-size: var(--font-size-lg);
+}
+.tool-entry > span {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 3rem;
+  aspect-ratio: 1;
+  border-radius: var(--radius-lg);
+  color: var(--tool-tint, var(--primary));
+  background: color-mix(in srgb, currentColor 11%, var(--card));
+}
+.tool-entry:has([data-icon-name='file-video']) {
+  --tool-tint: var(--color-accent);
+}
+.tool-entry:has([data-icon-name='map-pin']) {
+  --tool-tint: var(--color-success);
+}
+.tool-entry:has([data-icon-name='calendar']) {
+  --tool-tint: var(--color-warning);
+}
+.tool-entry > svg {
+  margin-left: auto;
+  flex: none;
+  color: var(--text-secondary);
+}
+@media (max-width: 760px) {
+  .toolbox {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-3);
+  }
+  .tool-entry {
+    padding: var(--space-4);
+    gap: var(--space-3);
+  }
+}
+@media (max-width: 580px) {
+  .toolbox .tool-feature {
+    flex-direction: column-reverse;
+    align-items: flex-start;
+    gap: var(--space-6);
+  }
+  .tool-sample {
+    width: 100%;
+    transform: none;
+  }
+  .tool-feature h2 {
+    font-size: var(--font-size-2xl);
+  }
+  .tool-feature small {
+    display: none;
+  }
+  .tool-feature h2 {
+    margin-top: 0;
+  }
+  .tool-entry > span {
+    width: 2.5rem;
+  }
+}

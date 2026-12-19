@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 
 import { SwButton as Button } from '@sun-world/ui/sw-button'
 import { SwInput } from '@sun-world/ui/sw-input'
+import { ToolboxBackLink } from '@/components/ToolboxBackLink'
 import { downloadUrl } from '@/util/function'
 import './keep.css'
 
@@ -94,8 +95,9 @@ export default function KeepPage() {
   }
   return (
     <main className="keep-page">
+      <ToolboxBackLink />
       <section>
-        <h1>室内跑步 TCX 生成器</h1>
+        <h1 className="mb-1 text-xl font-semibold">室内跑步 TCX 生成器</h1>
         <p>生成可导入 Garmin 等运动平台的标准 TCX 活动文件。</p>
         <form
           className="keep-form"

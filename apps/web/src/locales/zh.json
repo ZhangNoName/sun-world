@@ -26,6 +26,13 @@
   },
 
   "navigation": {
+    "shortcuts": "快捷导航",
+    "more": "更多",
+    "chat": "AI 对话",
+    "write": "撰写文章",
+    "switchLanguage": "切换到英文",
+    "switchDark": "切换到深色模式",
+    "switchLight": "切换到浅色模式",
     "menu": "导航菜单",
     "openMenu": "打开导航菜单",
     "mobile": "移动导航",
@@ -34,7 +41,8 @@
     "blog": "博客",
     "canvas": "画布",
     "ai": "AI 助手",
-    "tools": "工具",
+    "tools": "工具箱",
+    "backToTools": "返回工具箱",
     "video": "视频",
     "account": "我的"
   },

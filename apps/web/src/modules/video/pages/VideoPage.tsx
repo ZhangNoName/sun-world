@@ -9,6 +9,7 @@ import artplayerPluginHlsControl from 'artplayer-plugin-hls-control'
 import { toast } from '@sun-world/ui/toast'
 import { SwButton as Button } from '@sun-world/ui/sw-button'
 import { SwInput } from '@sun-world/ui/sw-input'
+import { ToolboxBackLink } from '@/components/ToolboxBackLink'
 import { VideoPlayer } from '../ui/VideoPlayer'
 import './video.css'
 
@@ -56,13 +57,14 @@ function VideoWorkspace({ initial }: { initial: string }) {
   }
   return (
     <main className="video-page">
+      <ToolboxBackLink />
       <section className="video-stage">
         {url ? (
           <VideoPlayback key={attempt} url={url} onRetry={reload} />
         ) : null}
       </section>
       <aside className="video-aside">
-        <h1>视频播放</h1>
+        <h1 className="mb-2 text-xl font-semibold">视频播放</h1>
         <form className="grid gap-3" onSubmit={load} noValidate>
           <SwInput
             label="HLS 视频地址"

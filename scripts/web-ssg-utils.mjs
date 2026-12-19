@@ -268,7 +268,7 @@ export function toSitemapEntries(articles) {
       priority: '0.5',
     },
     {
-      loc: `${SITE_URL}/game_tiles`,
+      loc: `${SITE_URL}/tools/map-tiles`,
       changefreq: 'monthly',
       priority: '0.5',
     },

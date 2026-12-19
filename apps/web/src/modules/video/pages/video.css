@@ -1,10 +1,13 @@
 .video-page {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(260px, 350px);
+  grid-template-rows: auto 1fr;
   gap: var(--space-5);
-  width: 100%;
   min-height: 70vh;
   padding: var(--space-3);
+}
+.video-page > a {
+  grid-column: 1 / -1;
 }
 .video-stage {
   min-width: 0;
@@ -25,22 +28,19 @@
   border-radius: var(--radius-md);
   background: var(--bg-component);
 }
-.video-aside h1 {
-  margin-top: 0;
-}
 .video-url {
   overflow-wrap: anywhere;
   color: var(--text-secondary);
 }
 @media (max-width: 800px) {
   .video-page {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto;
     gap: var(--space-3);
     min-height: auto;
-    padding: var(--space-3);
   }
-  .video-aside {
-    order: -1;
+  .video-stage {
+    order: 1;
   }
 }
 

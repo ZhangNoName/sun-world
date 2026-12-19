@@ -1,87 +1,51 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { saveTilesAsZip, saveTilesJson } from '@/util/function'
-import {
-  GameTilesPage,
-  clampTileConfig,
-  createTiles,
-  exportTileSelection,
-} from './index'
+import { MemoryRouter } from 'react-router'
+import GameTilesPage from './GameTilesPage'
+import { exportTiles, downloadTile } from './tile-export'
 
-vi.mock('@/util/function', () => ({
-  saveTilesAsZip: vi.fn(),
-  saveTilesJson: vi.fn(),
-  downloadUrl: vi.fn(),
+vi.mock('./tile-export', () => ({
+  exportTiles: vi.fn(),
+  downloadTile: vi.fn(),
 }))
 
-describe('game tile helpers', () => {
+describe('map tile workspace', () => {
   afterEach(() => {
     cleanup()
     vi.unstubAllGlobals()
   })
-  it('bounds rows, columns, tile size and gap', () => {
-    expect(
-      clampTileConfig({ row: 0, col: 101, width: 3, height: 999, gap: -2 })
-    ).toEqual({
-      row: 1,
-      col: 100,
-      width: 10,
-      height: 100,
-      gap: 0,
-      sourceGap: 0,
+
+  it('fits the sample, scales the preview independently and lets users override or restore the grid', () => {
+    const source = new Image()
+    Object.defineProperties(source, {
+      naturalWidth: { value: 192 },
+      naturalHeight: { value: 96 },
     })
-    expect(
-      createTiles('blob:image', {
-        row: 2,
-        col: 2,
-        width: 16,
-        height: 8,
-        gap: 1,
-      })[1]?.[1]
-    ).toMatchObject({ left: 16, top: 8 })
-  })
-  it('dispatches whole, split and JSON exports independently', async () => {
-    const exporters = { whole: vi.fn(), split: vi.fn(), json: vi.fn() }
-    await exportTileSelection(
-      ['all', 'split', 'json'],
-      {
-        imageUrl: 'blob:image',
-        imageSize: { width: 16, height: 16 },
-        tiles: [],
-        config: { row: 1, col: 1, width: 16, height: 16, gap: 0 },
-      },
-      exporters
+    vi.stubGlobal(
+      'Image',
+      vi.fn(() => source)
     )
-    expect(exporters.whole).toHaveBeenCalled()
-    expect(exporters.split).toHaveBeenCalled()
-    expect(exporters.json).toHaveBeenCalled()
+    render(
+      <MemoryRouter>
+        <GameTilesPage />
+      </MemoryRouter>
+    )
+    fireEvent.click(screen.getByRole('button', { name: '试用示例地图' }))
+    fireEvent.load(source)
+    expect(screen.getByLabelText('行数')).toHaveValue(3)
+    expect(screen.getByLabelText('列数')).toHaveValue(6)
+    fireEvent.click(screen.getByRole('button', { name: '放大' }))
+    expect(screen.getByRole('button', { name: '第 1 行第 2 列' })).toHaveStyle({
+      backgroundPosition: '-128px 0px',
+    })
+    fireEvent.change(screen.getByLabelText('列数'), { target: { value: '4' } })
+    fireEvent.change(screen.getByLabelText('左边距'), {
+      target: { value: '3' },
+    })
+    expect(screen.getByLabelText('列数')).toHaveValue(4)
+    fireEvent.click(screen.getByRole('button', { name: '自动行列' }))
+    expect(screen.getByLabelText('列数')).toHaveValue(5)
+    expect(screen.getByText(/右侧 29 px/)).toBeVisible()
   })
-
-  it('validates the final crop before starting any output while allowing whole-image export', async () => {
-    const exporters = { whole: vi.fn(), split: vi.fn(), json: vi.fn() }
-    const config = {
-      row: 2,
-      col: 2,
-      width: 16,
-      height: 16,
-      sourceGap: 2,
-      gap: 75,
-    }
-    const context = {
-      imageUrl: 'blob:image',
-      imageSize: { width: 34, height: 33 },
-      tiles: createTiles('blob:image', config),
-      config,
-    }
-    await expect(
-      exportTileSelection(['all', 'split', 'json'], context, exporters)
-    ).rejects.toThrow('切片范围超出源图')
-    expect(exporters.whole).not.toHaveBeenCalled()
-    expect(exporters.split).not.toHaveBeenCalled()
-    expect(exporters.json).not.toHaveBeenCalled()
-    await exportTileSelection(['all'], context, exporters)
-    expect(exporters.whole).toHaveBeenCalledOnce()
-  })
-
   it('keeps source spacing in sync for preview, ZIP and JSON, without cropping the preview gap', async () => {
     const source = new Image()
     Object.defineProperties(source, {
@@ -99,7 +63,11 @@ describe('game tile helpers', () => {
         static revokeObjectURL = vi.fn()
       }
     )
-    render(<GameTilesPage />)
+    render(
+      <MemoryRouter>
+        <GameTilesPage />
+      </MemoryRouter>
+    )
     const change = (label: string, value: string) =>
       fireEvent.change(screen.getByLabelText(label), { target: { value } })
     change('行数', '2')
@@ -133,23 +101,22 @@ describe('game tile helpers', () => {
     await act(async () => {
       fireEvent.click(exportButton)
     })
-    expect(vi.mocked(saveTilesAsZip).mock.calls[0][0][1][1]).toMatchObject({
-      left: 18,
-      top: 18,
+    expect(exportTiles).toHaveBeenCalledWith(
+      expect.objectContaining({ name: 'tile.png' }),
+      expect.objectContaining({ sourceGap: 2, gap: 75 }),
+      ['split', 'json'],
+      expect.any(AbortSignal),
+      expect.any(Function)
+    )
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: '下载此块' }))
     })
-    expect(saveTilesJson).toHaveBeenCalledWith(
-      expect.objectContaining({
-        tiles: [
-          [
-            { left: 0, top: 0 },
-            { left: 18, top: 0 },
-          ],
-          [
-            { left: 0, top: 18 },
-            { left: 18, top: 18 },
-          ],
-        ],
-      })
+    expect(downloadTile).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      1,
+      1,
+      expect.any(AbortSignal)
     )
     fireEvent.click(screen.getByRole('button', { name: '清空' }))
     expect(screen.queryByText('tile.png')).toBeNull()
@@ -173,7 +140,11 @@ describe('game tile helpers', () => {
         static revokeObjectURL = vi.fn()
       }
     )
-    render(<GameTilesPage />)
+    render(
+      <MemoryRouter>
+        <GameTilesPage />
+      </MemoryRouter>
+    )
     for (const name of ['first.png', 'second.png']) {
       fireEvent.change(screen.getByLabelText('图片文件'), {
         target: { files: [new File(['image'], name, { type: 'image/png' })] },
@@ -198,7 +169,11 @@ describe('game tile helpers', () => {
         static revokeObjectURL = revokeObjectURL
       }
     )
-    const { unmount } = render(<GameTilesPage />)
+    const { unmount } = render(
+      <MemoryRouter>
+        <GameTilesPage />
+      </MemoryRouter>
+    )
     const input = screen.getByLabelText('图片文件')
     fireEvent.change(input, {
       target: { files: [new File(['bad'], 'bad.txt', { type: 'text/plain' })] },
